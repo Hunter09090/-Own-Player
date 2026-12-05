@@ -43,7 +43,7 @@ private val Muted = Color(0xFF8D95A5)
 class MainActivity : ComponentActivity() {
     private var songs by mutableStateOf<List<Song>>(emptyList())
     private var videos by mutableStateOf<List<VideoFile>>(emptyList())
-    private var controller: MediaController? = null
+    private var controller by mutableStateOf<MediaController?>(null)
     private var currentTitle by mutableStateOf("Choose a song")
     private var playing by mutableStateOf(false)
     private var selectedVideo by mutableStateOf<VideoFile?>(null)
