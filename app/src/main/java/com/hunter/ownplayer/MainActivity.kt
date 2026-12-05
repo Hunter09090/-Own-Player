@@ -2,6 +2,7 @@ package com.hunter.ownplayer
 
 import android.Manifest
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -26,11 +27,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import java.util.concurrent.CompletableFuture
+import androidx.media3.ui.PlayerView
+import android.view.ViewGroup
 
 private val Bg = Color(0xFF090B10)
 private val Panel = Color(0xFF151923)
@@ -39,28 +42,44 @@ private val Muted = Color(0xFF8D95A5)
 
 class MainActivity : ComponentActivity() {
     private var songs by mutableStateOf<List<Song>>(emptyList())
+    private var videos by mutableStateOf<List<VideoFile>>(emptyList())
     private var controller: MediaController? = null
     private var currentTitle by mutableStateOf("Choose a song")
     private var playing by mutableStateOf(false)
+    private var selectedVideo by mutableStateOf<VideoFile?>(null)
 
-    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) loadSongs()
+    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        scanLibrary()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) loadSongs()
-        else permissionLauncher.launch(permission)
-
+        requestMediaPermissions()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener({ controller = future.get() }, ContextCompat.getMainExecutor(this))
-
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Panel, primary = Accent, onBackground = Color.White, onSurface = Color.White)) {
-                OwnPlayerScreen(songs, currentTitle, playing, { loadSongs() }, { playSong(it) }, { togglePlayback() })
+                OwnPlayerScreen(songs, videos, currentTitle, playing, selectedVideo,
+                    { requestMediaPermissions(); scanLibrary() }, { playSong(it) }, { playVideo(it) },
+                    { togglePlayback() }, { selectedVideo = null })
             }
+        }
+    }
+
+    private fun requestMediaPermissions() {
+        val permissions = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
+            else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        val missing = permissions.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray()) else scanLibrary()
+    }
+
+    private fun scanLibrary() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED) loadSongs()
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) loadVideos()
+        } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+            loadSongs(); loadVideos()
         }
     }
 
@@ -68,31 +87,44 @@ class MainActivity : ComponentActivity() {
         val list = mutableListOf<Song>()
         val collection = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM, MediaStore.Audio.Media.DURATION)
-        val selection = MediaStore.Audio.Media.IS_MUSIC + " != 0"
-        contentResolver.query(collection, projection, selection, null, MediaStore.Audio.Media.TITLE + " ASC")?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                list += Song(id, cursor.getString(titleCol) ?: "Unknown title",
-                    cursor.getString(artistCol)?.takeUnless { it == "<unknown>" } ?: "Unknown artist",
-                    cursor.getString(albumCol) ?: "Unknown album", cursor.getLong(durationCol),
-                    android.content.ContentUris.withAppendedId(collection, id))
+        contentResolver.query(collection, projection, MediaStore.Audio.Media.IS_MUSIC + " != 0", null, MediaStore.Audio.Media.TITLE + " ASC")?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
+                list += Song(id, c.getString(c.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)) ?: "Unknown title",
+                    c.getString(c.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST))?.takeUnless { it == "<unknown>" } ?: "Unknown artist",
+                    c.getString(c.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)) ?: "Unknown album",
+                    c.getLong(c.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)), ContentUris.withAppendedId(collection, id))
             }
         }
         songs = list
     }
 
+    private fun loadVideos() {
+        val list = mutableListOf<VideoFile>()
+        val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME, MediaStore.Video.Media.DURATION, MediaStore.Video.Media.SIZE)
+        contentResolver.query(collection, projection, null, null, MediaStore.Video.Media.DATE_ADDED + " DESC")?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(c.getColumnIndexOrThrow(MediaStore.Video.Media._ID))
+                list += VideoFile(id, c.getString(c.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)) ?: "Video",
+                    c.getLong(c.getColumnIndexOrThrow(MediaStore.Video.Media.DURATION)),
+                    c.getLong(c.getColumnIndexOrThrow(MediaStore.Video.Media.SIZE)), ContentUris.withAppendedId(collection, id))
+            }
+        }
+        videos = list
+    }
+
     private fun playSong(song: Song) {
         val c = controller ?: return
         c.setMediaItems(songs.map { MediaItem.fromUri(it.uri) }, songs.indexOf(song), 0L)
-        c.prepare()
-        c.play()
-        currentTitle = song.title
-        playing = true
+        c.prepare(); c.play()
+        currentTitle = song.title; playing = true
+    }
+
+    private fun playVideo(video: VideoFile) {
+        val c = controller ?: return
+        c.setMediaItem(MediaItem.fromUri(video.uri)); c.prepare(); c.play()
+        currentTitle = video.name; playing = true; selectedVideo = video
     }
 
     private fun togglePlayback() {
@@ -106,54 +138,81 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun OwnPlayerScreen(songs: List<Song>, currentTitle: String, playing: Boolean, onRefresh: () -> Unit, onPlay: (Song) -> Unit, onToggle: () -> Unit) {
-    var tab by remember { mutableStateOf("Songs") }
-    Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 20.dp)) {
-        Row(Modifier.fillMaxWidth().padding(top = 26.dp, bottom = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+private fun OwnPlayerScreen(
+    songs: List<Song>, videos: List<VideoFile>, currentTitle: String, playing: Boolean, selectedVideo: VideoFile?,
+    onRefresh: () -> Unit, onPlay: (Song) -> Unit, onPlayVideo: (VideoFile) -> Unit, onToggle: () -> Unit, onCloseVideo: () -> Unit
+) {
+    var tab by remember { mutableStateOf("Music") }
+    var search by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 25.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(46.dp).background(Accent, RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.PlayCircle, null, tint = Bg, modifier = Modifier.size(30.dp))
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text("OWN PLAYER", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                Text("Your music. Your mood.", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+                Text("Music • Video • Offline", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             }
-            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Refresh library", tint = Color.White) }
+            IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Scan media", tint = Color.White) }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("Songs", "Albums", "Artists").forEach { FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it) }) }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(if (tab == "Songs") "YOUR LIBRARY" else "COMING NEXT", color = Muted, fontSize = 11.sp, letterSpacing = 2.sp)
-                Text(if (tab == "Songs") songs.size.toString() + " tracks" else tab + " view", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        if (tab == "Songs") {
-            if (songs.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.LibraryMusic, null, tint = Accent, modifier = Modifier.size(54.dp))
-                        Spacer(Modifier.height(12.dp))
-                        Text("No music found yet", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("Add audio files to your phone, then refresh.", color = Muted, fontSize = 13.sp)
+        Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(4.dp)) {
+            listOf("Music", "Videos").forEach { item ->
+                Box(Modifier.weight(1f).background(if (tab == item) Accent else Color.Transparent, RoundedCornerShape(12.dp))
+                    .clickable { tab = item }.padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (item == "Music") Icons.Default.MusicNote else Icons.Default.VideoLibrary, null,
+                            tint = if (tab == item) Bg else Muted, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(7.dp))
+                        Text(item, color = if (tab == item) Bg else Color.White, fontWeight = FontWeight.SemiBold)
                     }
                 }
-            } else {
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
-                    items(songs, key = { it.id }) { song ->
-                        Row(Modifier.fillMaxWidth().clickable { onPlay(song) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(48.dp).background(Panel, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Default.MusicNote, null, tint = Accent) }
-                            Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                                Text(song.title, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(song.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
-                            }
-                            Text(formatDuration(song.duration), color = Muted, fontSize = 11.sp)
+            }
+        }
+        OutlinedTextField(value = search, onValueChange = { search = it }, modifier = Modifier.fillMaxWidth().padding(top = 15.dp),
+            placeholder = { Text(if (tab == "Music") "Search songs or artists" else "Search videos", color = Muted) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) }, singleLine = true,
+            shape = RoundedCornerShape(15.dp), colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = Accent, unfocusedBorderColor = Panel, focusedTextColor = Color.White, unfocusedTextColor = Color.White))
+        Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(if (tab == "Music") "YOUR MUSIC LIBRARY" else "YOUR VIDEO LIBRARY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text(if (tab == "Music") "${songs.size} tracks" else "${videos.size} videos", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        if (tab == "Music") {
+            val filtered = songs.filter { it.title.contains(search, true) || it.artist.contains(search, true) }
+            if (filtered.isEmpty()) EmptyLibrary("No music found", "Add audio files to your phone and scan again.", Icons.Default.MusicNote)
+            else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+                items(filtered, key = { it.id }) { song ->
+                    Row(Modifier.fillMaxWidth().clickable { onPlay(song) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MediaTile(Icons.Default.MusicNote)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(song.title, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(song.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
                         }
+                        Text(formatDuration(song.duration), color = Muted, fontSize = 11.sp)
                     }
                 }
             }
         } else {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Text("This library section is coming in the next update.", color = Muted) }
+            val filtered = videos.filter { it.name.contains(search, true) }
+            if (filtered.isEmpty()) EmptyLibrary("No videos found", "Videos saved on your phone will appear here.", Icons.Default.VideoLibrary)
+            else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+                items(filtered, key = { it.id }) { video ->
+                    Row(Modifier.fillMaxWidth().clickable { onPlayVideo(video) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MediaTile(Icons.Default.PlayArrow)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(video.name, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${formatDuration(video.duration)} • ${formatSize(video.size)}", color = Muted, fontSize = 12.sp)
+                        }
+                        Icon(Icons.Default.MoreVert, null, tint = Muted)
+                    }
+                }
+            }
         }
-        Row(Modifier.fillMaxWidth().padding(bottom = 18.dp).background(Panel, RoundedCornerShape(18.dp)).clickable { onToggle() }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).background(Color(0xFF252D3B), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Default.GraphicEq, null, tint = Accent) }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp).background(Panel, RoundedCornerShape(18.dp))
+            .clickable { onToggle() }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+            MediaTile(Icons.Default.GraphicEq)
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(currentTitle, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("NOW PLAYING", color = Muted, fontSize = 9.sp, letterSpacing = 1.5.sp)
@@ -161,8 +220,41 @@ private fun OwnPlayerScreen(songs: List<Song>, currentTitle: String, playing: Bo
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Accent)
         }
     }
+    if (selectedVideo != null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = onCloseVideo, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(Modifier.fillMaxSize().background(Color.Black)) {
+                Row(Modifier.fillMaxWidth().background(Bg).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onCloseVideo) { Icon(Icons.Default.ArrowBack, "Close video", tint = Color.White) }
+                    Text(selectedVideo.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                }
+                AndroidView(factory = { context ->
+                    PlayerView(context).apply {
+                        player = (context as? ComponentActivity)?.let { null }
+                        useController = true
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
+                }, modifier = Modifier.fillMaxWidth().weight(1f))
+            }
+        }
+    }
 }
-private fun formatDuration(ms: Long): String {
-    val total = ms / 1000
-    return "%d:%02d".format(total / 60, total % 60)
+
+@Composable
+private fun MediaTile(icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Box(Modifier.size(48.dp).background(Color(0xFF222A37), RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = Accent, modifier = Modifier.size(23.dp))
+    }
 }
+@Composable
+private fun EmptyLibrary(title: String, message: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = Accent, modifier = Modifier.size(52.dp))
+            Spacer(Modifier.height(12.dp))
+            Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(message, color = Muted, fontSize = 12.sp)
+        }
+    }
+}
+private fun formatDuration(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
+private fun formatSize(bytes: Long): String = if (bytes < 1024L * 1024L) "${bytes / 1024} KB" else "%.1f MB".format(bytes / (1024.0 * 1024.0))
