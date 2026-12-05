@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
         future.addListener({ controller = future.get() }, ContextCompat.getMainExecutor(this))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Panel, primary = Accent, onBackground = Color.White, onSurface = Color.White)) {
-                OwnPlayerScreen(songs, videos, currentTitle, playing, selectedVideo,
+                OwnPlayerScreen(songs, videos, currentTitle, playing, selectedVideo, controller,
                     { requestMediaPermissions(); scanLibrary() }, { playSong(it) }, { playVideo(it) },
                     { togglePlayback() }, { selectedVideo = null })
             }
@@ -139,7 +139,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun OwnPlayerScreen(
-    songs: List<Song>, videos: List<VideoFile>, currentTitle: String, playing: Boolean, selectedVideo: VideoFile?,
+    songs: List<Song>, videos: List<VideoFile>, currentTitle: String, playing: Boolean, selectedVideo: VideoFile?, controller: MediaController?,
     onRefresh: () -> Unit, onPlay: (Song) -> Unit, onPlayVideo: (VideoFile) -> Unit, onToggle: () -> Unit, onCloseVideo: () -> Unit
 ) {
     var tab by remember { mutableStateOf("Music") }
@@ -229,7 +229,7 @@ private fun OwnPlayerScreen(
                 }
                 AndroidView(factory = { context ->
                     PlayerView(context).apply {
-                        player = (context as? ComponentActivity)?.let { null }
+                        player = controller
                         useController = true
                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                     }
@@ -247,7 +247,7 @@ private fun MediaTile(icon: androidx.compose.ui.graphics.vector.ImageVector) {
 }
 @Composable
 private fun EmptyLibrary(title: String, message: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
-    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, tint = Accent, modifier = Modifier.size(52.dp))
             Spacer(Modifier.height(12.dp))
