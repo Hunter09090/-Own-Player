@@ -17,8 +17,8 @@
 ### Phase 0 — Stabilization and architecture
 - [x] Audit current repository and identify existing functionality.
 - [x] Document architecture and release gates.
-- [ ] Disable incompatible automatic cloud backup for Keystore-bound Vault data.
-- [ ] Harden Vault import/export against partial files and failed streams.
+- [x] Disable incompatible automatic cloud backup for Keystore-bound Vault data.
+- [x] Harden Vault import/export against partial files and failed streams.
 - [ ] Add automated tests for metadata storage, media sorting, and Vault stream handling.
 - [ ] Split the large activity/composable into feature-focused components.
 
