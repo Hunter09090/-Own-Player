@@ -335,6 +335,7 @@ private fun OwnPlayerScreen(
     var showTracks by remember { mutableStateOf(false) }
     var gestureFeedback by remember { mutableStateOf("") }
     var showSleep by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var showSettings by remember { mutableStateOf(false) }
     var showVault by remember { mutableStateOf(false) }
     var vaultItems by remember { mutableStateOf(emptyList<SecureVault.Entry>()) }
@@ -347,7 +348,6 @@ private fun OwnPlayerScreen(
         val id = exportVaultId; exportVaultId = null
         if (uri != null && id != null) { try { vault.export(context, id, uri); android.widget.Toast.makeText(context, "File exported", android.widget.Toast.LENGTH_SHORT).show() } catch (e: Exception) { android.widget.Toast.makeText(context, "Export failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
     }
-    val context = LocalContext.current
     val settingsPrefs = remember { context.getSharedPreferences("own_player_video_settings", Context.MODE_PRIVATE) }
     var orientation by remember { mutableStateOf(settingsPrefs.getString("orientation", "Auto by video") ?: "Auto by video") }
     var volumeGesture by remember { mutableStateOf(settingsPrefs.getBoolean("volume_gesture", true)) }
@@ -498,22 +498,6 @@ private fun OwnPlayerScreen(
                         AndroidView(factory = { ctx -> android.widget.ImageView(ctx).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP } },
                             update = { it.setImageURI(picture.uri) }, modifier = Modifier.fillMaxWidth().height(105.dp))
                         Text(picture.name, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp).background(Panel, RoundedCornerShape(18.dp))
-
-            if (filtered.isEmpty()) EmptyLibrary("No videos found", "Videos saved on your phone will appear here.", Icons.Default.VideoLibrary)
-            else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
-                items(filtered, key = { it.id }) { video ->
-                    Row(Modifier.fillMaxWidth().clickable { onPlayVideo(video) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        MediaTile(Icons.Default.PlayArrow)
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(video.name, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("${formatDuration(video.duration)} • ${formatSize(video.size)}", color = Muted, fontSize = 12.sp)
-                        }
-                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
                     }
                 }
             }
