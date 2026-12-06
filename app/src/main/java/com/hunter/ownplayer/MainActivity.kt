@@ -488,7 +488,11 @@ private fun OwnPlayerScreen(
                             useController = true
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                            controllerShowTimeoutMs = if (controlsAutoHide) controlsHideSeconds * 1000 else 0
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                            var lastTapAt = 0L
+                            var longPressTriggered = false
+                            var longPressTask: Runnable? = null
                             val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                             var downX = 0f; var downY = 0f; var startPosition = 0L
                             var startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -512,10 +516,23 @@ private fun OwnPlayerScreen(
                                         startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                                         startBrightness = (context as? android.app.Activity)?.window?.attributes?.screenBrightness ?: -1f
                                         scaling = scaleDetector.isInProgress
+                                        longPressTriggered = false
+                                        longPressTask?.let { view.removeCallbacks(it) }
+                                        longPressTask = Runnable {
+                                            if (!screenLocked && controller?.isPlaying == true) {
+                                                longPressTriggered = true
+                                                controller?.setPlaybackSpeed(2f)
+                                                view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                                Toast.makeText(context, "2× speed", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }.also { view.postDelayed(it, 450L) }
                                         true
                                     }
                                     MotionEvent.ACTION_MOVE -> {
-                                        if (scaleDetector.isInProgress || scaling) return@setOnTouchListener true
+                                        if (abs(event.x - downX) > 18f || abs(event.y - downY) > 18f) {
+                                            longPressTask?.let { view.removeCallbacks(it) }; longPressTask = null
+                                        }
+                                        if (scaleDetector.isInProgress || scaling || longPressTriggered) return@setOnTouchListener true
                                         val dx = event.x - downX; val dy = event.y - downY
                                         if (abs(dx) > abs(dy) && abs(dx) > 34f) {
                                             val duration = controller?.duration?.takeIf { it > 0 } ?: 0L
@@ -535,13 +552,42 @@ private fun OwnPlayerScreen(
                                         }
                                         true
                                     }
-                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
+                                    MotionEvent.ACTION_UP -> {
+                                        longPressTask?.let { view.removeCallbacks(it) }; longPressTask = null
+                                        if (longPressTriggered) {
+                                            controller?.setPlaybackSpeed(1f)
+                                            longPressTriggered = false
+                                            return@setOnTouchListener true
+                                        }
+                                        val moved = abs(event.x - downX) > 24f || abs(event.y - downY) > 24f
+                                        if (!moved && event.eventTime - event.downTime < 280L) {
+                                            val now = event.eventTime
+                                            if (now - lastTapAt < 320L) {
+                                                val delta = skipInterval * 1000L
+                                                val duration = controller?.duration?.takeIf { it > 0 } ?: Long.MAX_VALUE
+                                                val target = if (event.x < view.width / 2f) startPosition - delta else startPosition + delta
+                                                controller?.seekTo(target.coerceIn(0L, duration))
+                                                view.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                                                lastTapAt = 0L
+                                                return@setOnTouchListener true
+                                            }
+                                            lastTapAt = now
+                                        }
+                                        false
+                                    }
+                                    MotionEvent.ACTION_CANCEL -> {
+                                        longPressTask?.let { view.removeCallbacks(it) }; longPressTask = null
+                                        if (longPressTriggered) controller?.setPlaybackSpeed(1f)
+                                        longPressTriggered = false
+                                        false
+                                    }
                                     else -> true
                                 }
                             }
                         }
                     }, update = { view ->
                         view.player = controller
+                        view.controllerShowTimeoutMs = if (controlsAutoHide) controlsHideSeconds * 1000 else 0
                         view.resizeMode = if (zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }, modifier = Modifier.fillMaxSize())
                     if (screenLocked) Box(Modifier.fillMaxSize().background(Color(0x55000000)).clickable { onLock() }, contentAlignment = Alignment.Center) {
