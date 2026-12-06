@@ -332,6 +332,7 @@ private fun OwnPlayerScreen(
     var pendingPlaylistUri by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
     var showTracks by remember { mutableStateOf(false) }
+    var gestureFeedback by remember { mutableStateOf("") }
     var showSleep by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showVault by remember { mutableStateOf(false) }
@@ -681,15 +682,19 @@ private fun OwnPlayerScreen(
                                                     val params = window.attributes
                                                     params.screenBrightness = (1f - dy / view.height).coerceIn(0.05f, 1f)
                                                     window.attributes = params
+                                                    gestureFeedback = "Brightness ${(params.screenBrightness * 100).toInt()}%"
                                                 }
                                             } else if (downX >= view.width / 2f && volumeGesture) {
                                                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, (startVolume - dy / view.height * max).toInt().coerceIn(0, max), 0)
+                                                val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                                gestureFeedback = "Volume ${(current * 100 / max.coerceAtLeast(1))}%"
                                             }
                                         }
                                         true
                                     }
                                     MotionEvent.ACTION_UP -> {
+                                        gestureFeedback = ""
                                         longPressTask?.let { view.removeCallbacks(it) }; longPressTask = null
                                         if (longPressTriggered) {
                                             controller?.setPlaybackSpeed(1f)
@@ -713,6 +718,7 @@ private fun OwnPlayerScreen(
                                         false
                                     }
                                     MotionEvent.ACTION_CANCEL -> {
+                                        gestureFeedback = ""
                                         longPressTask?.let { view.removeCallbacks(it) }; longPressTask = null
                                         if (longPressTriggered) controller?.setPlaybackSpeed(1f)
                                         longPressTriggered = false
@@ -727,6 +733,9 @@ private fun OwnPlayerScreen(
                         view.controllerShowTimeoutMs = if (controlsAutoHide) controlsHideSeconds * 1000 else 0
                         view.resizeMode = if (zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }, modifier = Modifier.fillMaxSize())
+                    if (gestureFeedback.isNotBlank()) Box(Modifier.align(Alignment.Center).background(Color(0xCC121A29), RoundedCornerShape(18.dp)).padding(horizontal = 24.dp, vertical = 16.dp)) {
+                        Text(gestureFeedback, color = Accent, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    }
                     if (screenLocked) Box(Modifier.fillMaxSize().background(Color(0x55000000)).clickable { onLock() }, contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Default.Lock, null, tint = Accent, modifier = Modifier.size(42.dp))
