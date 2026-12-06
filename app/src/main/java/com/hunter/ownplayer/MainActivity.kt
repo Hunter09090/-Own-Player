@@ -191,8 +191,19 @@ class MainActivity : ComponentActivity() {
     private fun playVideo(video: VideoFile) {
         val c = controller ?: return
         libraryStore.addRecent(video.uri.toString()); refreshLibraryState()
-        val startAt = libraryStore.lastPosition(video.uri.toString())
-        c.setMediaItem(MediaItem.fromUri(video.uri)); c.prepare(); if (startAt > 0) c.seekTo(startAt); c.play()
+        val prefs = getSharedPreferences("own_player_video_settings", Context.MODE_PRIVATE)
+        val resumeEnabled = prefs.getBoolean("resume_playback", true)
+        val thresholdMs = prefs.getInt("resume_threshold_seconds", 5) * 1000L
+        val saved = libraryStore.lastPosition(video.uri.toString())
+        val startAt = if (resumeEnabled && saved >= thresholdMs) saved else 0L
+        val autoNext = prefs.getBoolean("auto_play_next", true)
+        if (autoNext && videos.isNotEmpty()) {
+            val index = videos.indexOf(video).coerceAtLeast(0)
+            c.setMediaItems(videos.map { MediaItem.fromUri(it.uri) }, index, startAt)
+        } else {
+            c.setMediaItem(MediaItem.fromUri(video.uri)); c.seekTo(startAt)
+        }
+        c.prepare(); c.play()
         currentTitle = video.name; playing = true; selectedVideo = video
         screenLocked = false; zoomed = false
     }
@@ -306,6 +317,9 @@ private fun OwnPlayerScreen(
     var rememberAspect by remember { mutableStateOf(settingsPrefs.getBoolean("remember_aspect", true)) }
     var keepBrightness by remember { mutableStateOf(settingsPrefs.getBoolean("keep_brightness", false)) }
     var skipInterval by remember { mutableIntStateOf(settingsPrefs.getInt("skip_interval", 10)) }
+    var autoPlayNext by remember { mutableStateOf(settingsPrefs.getBoolean("auto_play_next", true)) }
+    var resumePlayback by remember { mutableStateOf(settingsPrefs.getBoolean("resume_playback", true)) }
+    var resumeThreshold by remember { mutableIntStateOf(settingsPrefs.getInt("resume_threshold_seconds", 5)) }
     fun saveSetting(key: String, value: Any) { settingsPrefs.edit().apply { when (value) { is String -> putString(key, value); is Boolean -> putBoolean(key, value); is Int -> putInt(key, value) } }.apply() }
 
     Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 18.dp)) {
@@ -451,7 +465,13 @@ private fun OwnPlayerScreen(
             Text("PLAYBACK", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             Text("Seek interval: ${skipInterval} seconds", color = Color.White)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(5, 10, 15, 30).forEach { sec -> FilterChip(selected = skipInterval == sec, onClick = { skipInterval = sec; saveSetting("skip_interval", sec) }, label = { Text("${sec}s") }) } }
-            Text("More playback options such as auto-play next, resume threshold, speed-on-hold and private vault will be added in the next feature pass.", color = Muted, fontSize = 11.sp)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Auto play next video", color = Color.White); Text("Continue to the next video in the library", color = Muted, fontSize = 11.sp) }; Switch(autoPlayNext, { autoPlayNext = it; saveSetting("auto_play_next", it) }) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Resume playback", color = Color.White); Text("Continue from the last saved position", color = Muted, fontSize = 11.sp) }; Switch(resumePlayback, { resumePlayback = it; saveSetting("resume_playback", it) }) }
+            if (resumePlayback) {
+                Text("Resume threshold: ${resumeThreshold}s", color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0, 5, 10, 20, 30).forEach { sec -> FilterChip(selected = resumeThreshold == sec, onClick = { resumeThreshold = sec; saveSetting("resume_threshold_seconds", sec) }, label = { Text(if (sec == 0) "Always" else "${sec}s") }) }
+            }
+            Text("Long-press 2× speed and double-tap seek are active in the video player.", color = Muted, fontSize = 11.sp)
         } }, confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } })
 
     if (showCreatePlaylist) AlertDialog(onDismissRequest = { showCreatePlaylist = false }, title = { Text("Create playlist") },
