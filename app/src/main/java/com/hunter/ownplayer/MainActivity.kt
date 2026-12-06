@@ -332,6 +332,7 @@ private fun OwnPlayerScreen(
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var pendingPlaylistUri by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
+    var selectedMusicGroup by remember { mutableStateOf<String?>(null) }
     var showTracks by remember { mutableStateOf(false) }
     var gestureFeedback by remember { mutableStateOf("") }
     var showSleep by remember { mutableStateOf(false) }
@@ -389,9 +390,14 @@ private fun OwnPlayerScreen(
             }
         }
         if (tab == "Music") {
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                listOf("Library", "Favorites", "Recent", "Playlists").forEach { item ->
-                    FilterChip(selected = section == item, onClick = { section = item; selectedPlaylist = null }, label = { Text(item, fontSize = 11.sp) })
+            Row(Modifier.fillMaxWidth().padding(top = 12.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                listOf("Library", "Favorites", "Recent", "Playlists", "Albums", "Artists").forEach { item ->
+                    FilterChip(selected = section == item, onClick = {
+                        section = item
+                        selectedPlaylist = null
+                        selectedMusicGroup = null
+                    }, label = { Text(item, fontSize = 11.sp) })
                 }
             }
         }
@@ -401,9 +407,16 @@ private fun OwnPlayerScreen(
                 focusedBorderColor = Accent, unfocusedBorderColor = Panel, focusedTextColor = Color.White, unfocusedTextColor = Color.White))
         Row(Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (tab == "Music") (selectedPlaylist ?: section).uppercase() else "VIDEO LIBRARY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
+                Text(if (tab == "Music") (selectedMusicGroup ?: selectedPlaylist ?: section).uppercase() else "VIDEO LIBRARY", color = Muted, fontSize = 10.sp, letterSpacing = 2.sp)
                 Text(if (tab == "Music") {
-                    when (section) { "Favorites" -> "${favorites.size} favorites"; "Recent" -> "${recentUris.size} recently played"; "Playlists" -> "${playlists.size} playlists"; else -> "${songs.size} tracks" }
+                    when (section) {
+                        "Favorites" -> "${favorites.size} favorites"
+                        "Recent" -> "${recentUris.size} recently played"
+                        "Playlists" -> "${playlists.size} playlists"
+                        "Albums" -> "${songs.map { it.album }.distinct().size} albums"
+                        "Artists" -> "${songs.map { it.artist }.distinct().size} artists"
+                        else -> "${songs.size} tracks"
+                    }
                 } else "${videos.size} videos", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             }
             if (tab == "Music" && section == "Playlists" && selectedPlaylist == null) {
@@ -418,11 +431,45 @@ private fun OwnPlayerScreen(
             }
             val allSongs = when {
                 selectedPlaylist != null -> (playlists[selectedPlaylist] ?: emptyList()).mapNotNull { uri -> songs.firstOrNull { it.uri.toString() == uri } }
+                selectedMusicGroup != null && section == "Albums" -> songs.filter { it.album == selectedMusicGroup }
+                selectedMusicGroup != null && section == "Artists" -> songs.filter { it.artist == selectedMusicGroup }
                 section == "Favorites" -> songs.filter { favorites.contains(it.uri.toString()) }
                 section == "Recent" -> recentUris.mapNotNull { uri -> songs.firstOrNull { it.uri.toString() == uri } }
                 else -> songs
             }
-            if (section == "Playlists" && selectedPlaylist == null) {
+            if (section == "Albums" && selectedMusicGroup == null) {
+                val albums = songs.map { it.album }.distinct().filter { it.contains(search, true) }.sorted()
+                if (albums.isEmpty()) EmptyLibrary("No albums found", "Album information from your music files will appear here.", Icons.Default.Album)
+                else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+                    items(albums, key = { it }) { album ->
+                        val count = songs.count { it.album == album }
+                        Row(Modifier.fillMaxWidth().clickable { selectedMusicGroup = album }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            MediaTile(Icons.Default.Album)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(album, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text("$count tracks", color = Muted, fontSize = 12.sp)
+                            }
+                            Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                        }
+                    }
+                }
+            } else if (section == "Artists" && selectedMusicGroup == null) {
+                val artists = songs.map { it.artist }.distinct().filter { it.contains(search, true) }.sorted()
+                if (artists.isEmpty()) EmptyLibrary("No artists found", "Artist information from your music files will appear here.", Icons.Default.Person)
+                else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+                    items(artists, key = { it }) { artist ->
+                        val count = songs.count { it.artist == artist }
+                        Row(Modifier.fillMaxWidth().clickable { selectedMusicGroup = artist }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            MediaTile(Icons.Default.Person)
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(artist, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                Text("$count tracks", color = Muted, fontSize = 12.sp)
+                            }
+                            Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                        }
+                    }
+                }
+            } else if (section == "Playlists" && selectedPlaylist == null) {
                 if (playlists.isEmpty()) EmptyLibrary("No playlists yet", "Create a playlist to organize your music.", Icons.Default.QueueMusic)
                 else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
                     items(playlists.keys.toList(), key = { it }) { name ->
@@ -435,7 +482,13 @@ private fun OwnPlayerScreen(
                     }
                 }
             } else {
-                val filtered = allSongs.filter { it.title.contains(search, true) || it.artist.contains(search, true) }
+                if (selectedMusicGroup != null) {
+                    Row(Modifier.fillMaxWidth().clickable { selectedMusicGroup = null }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.ArrowBack, "Back to ${section.lowercase()}", tint = Accent)
+                        Text(" All ${section.lowercase()}", color = Accent, fontSize = 12.sp)
+                    }
+                }
+                val filtered = allSongs.filter { it.title.contains(search, true) || it.artist.contains(search, true) || it.album.contains(search, true) }
                 if (filtered.isEmpty()) EmptyLibrary("Nothing here yet", "Your music will appear here after scanning.", Icons.Default.MusicNote)
                 else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
                     items(filtered, key = { it.id }) { song ->
