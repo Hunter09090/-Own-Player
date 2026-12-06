@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     songs, videos, currentTitle, playing, selectedVideo, controller, favoriteUris, recentUris, playlists,
                     shuffleEnabled, repeatMode, screenLocked, zoomed, trackDialog,
                     { requestMediaPermissions(); scanLibrary() }, { playSong(it) }, { playVideo(it) },
-                    { togglePlayback() }, { selectedVideo = null; screenLocked = false },
+                    { togglePlayback() }, { selectedVideo = null; screenLocked = false; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED },
                     { toggleFavorite(it) }, { toggleShuffle() }, { cycleRepeat() }, { startSleepTimer(it) },
                     { showEqualizer() }, { openSubtitlePicker() }, { enterPip() },
                     { createPlaylist(it) }, { name, uri -> addSongToPlaylist(name, uri) },
@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun applyVideoOrientation(value: String) {
+        // Orientation is a video-player preference; never rotate the library screen.
+        if (selectedVideo == null) return
         requestedOrientation = when (value) {
             "Portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             "Landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
@@ -205,6 +207,13 @@ class MainActivity : ComponentActivity() {
         }
         c.prepare(); c.play()
         currentTitle = video.name; playing = true; selectedVideo = video
+        val orientation = prefs.getString("orientation", "Auto by video") ?: "Auto by video"
+        requestedOrientation = when (orientation) {
+            "Portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "Landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            "Auto rotate" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
         screenLocked = false; zoomed = false
     }
 
@@ -471,7 +480,9 @@ private fun OwnPlayerScreen(
                 Text("Resume threshold: ${resumeThreshold}s", color = Color.White)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0, 5, 10, 20, 30).forEach { sec -> FilterChip(selected = resumeThreshold == sec, onClick = { resumeThreshold = sec; saveSetting("resume_threshold_seconds", sec) }, label = { Text(if (sec == 0) "Always" else "${sec}s") }) } }
             }
-            Text("Long-press 2× speed and double-tap seek are active in the video player.", color = Muted, fontSize = 11.sp)
+            OutlinedButton(onClick = { onEqualizer() }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Equalizer, null); Spacer(Modifier.width(8.dp)); Text("Open Equalizer")
+            }
         } }, confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } })
 
     if (showCreatePlaylist) AlertDialog(onDismissRequest = { showCreatePlaylist = false }, title = { Text("Create playlist") },
@@ -485,7 +496,6 @@ private fun OwnPlayerScreen(
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Sleep timer", color = Accent)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf(15, 30, 45, 60).forEach { m -> OutlinedButton(onClick = { onSleep(m); showTools = false }) { Text("${m}m") } } }
-            OutlinedButton(onClick = { onEqualizer(); showTools = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Equalizer, null); Spacer(Modifier.width(8.dp)); Text("System Equalizer") }
             Text("Background playback • Resume position • Offline library", color = Muted, fontSize = 12.sp)
         } }, confirmButton = { TextButton(onClick = { onSleep(0); showTools = false }) { Text("Cancel timer") } })
 
@@ -617,8 +627,6 @@ private fun OwnPlayerScreen(
                         }
                     }
                 }
-                Text("Swipe ← → to seek  •  Left side: brightness  •  Right side: volume  •  Pinch: zoom", color = Muted, fontSize = 10.sp,
-                    modifier = Modifier.fillMaxWidth().background(Bg).padding(8.dp))
             }
         }
     }
@@ -648,12 +656,3 @@ private fun MediaTile(icon: androidx.compose.ui.graphics.vector.ImageVector) {
 @Composable
 private fun EmptyLibrary(title: String, message: String, icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = Accent, modifier = Modifier.size(52.dp))
-            Spacer(Modifier.height(12.dp)); Text(title, color = Color.White, fontWeight = FontWeight.SemiBold)
-            Text(message, color = Muted, fontSize = 12.sp)
-        }
-    }
-}
-private fun formatDuration(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
-private fun formatSize(bytes: Long): String = if (bytes < 1024L * 1024L) "${bytes / 1024} KB" else "%.1f MB".format(bytes / (1024.0 * 1024.0))
