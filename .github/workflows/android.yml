@@ -1,4 +1,5 @@
 name: Android APK
+# Own Player major release build
 on:
   push:
     branches: [ "main" ]
