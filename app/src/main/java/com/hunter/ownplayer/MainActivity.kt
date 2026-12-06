@@ -22,6 +22,7 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import android.util.Rational
 import android.content.res.Configuration
+import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -108,9 +110,18 @@ class MainActivity : ComponentActivity() {
                     { showEqualizer() }, { openSubtitlePicker() }, { enterPip() },
                     { createPlaylist(it) }, { name, uri -> addSongToPlaylist(name, uri) },
                     { playUri(it) }, { screenLocked = !screenLocked }, { zoomed = !zoomed },
-                    { trackDialog = true }, { trackDialog = false }, { group, track -> selectAudioTrack(group, track) }
+                    { trackDialog = true }, { trackDialog = false }, { group, track -> selectAudioTrack(group, track) }, { applyVideoOrientation(it) }
                 )
             }
+        }
+    }
+
+    private fun applyVideoOrientation(value: String) {
+        requestedOrientation = when (value) {
+            "Portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "Landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            "Auto rotate" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -269,7 +280,7 @@ private fun OwnPlayerScreen(
     onFavorite: (String) -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onSleep: (Int) -> Unit, onEqualizer: () -> Unit,
     onSubtitle: () -> Unit, onPip: () -> Unit, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (String, String) -> Unit,
     onPlayUri: (String) -> Unit, onLock: () -> Unit, onZoom: () -> Unit, onShowTracks: () -> Unit, onHideTracks: () -> Unit,
-    onSelectTrack: (Int, Int) -> Unit
+    onSelectTrack: (Int, Int) -> Unit, onOrientation: (String) -> Unit
 ) {
     var tab by remember { mutableStateOf("Music") }
     var section by remember { mutableStateOf("Library") }
@@ -282,6 +293,19 @@ private fun OwnPlayerScreen(
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
     var showTracks by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val settingsPrefs = remember { context.getSharedPreferences("own_player_video_settings", Context.MODE_PRIVATE) }
+    var orientation by remember { mutableStateOf(settingsPrefs.getString("orientation", "Auto by video") ?: "Auto by video") }
+    var volumeGesture by remember { mutableStateOf(settingsPrefs.getBoolean("volume_gesture", true)) }
+    var brightnessGesture by remember { mutableStateOf(settingsPrefs.getBoolean("brightness_gesture", true)) }
+    var pinchZoom by remember { mutableStateOf(settingsPrefs.getBoolean("pinch_zoom", true)) }
+    var controlsAutoHide by remember { mutableStateOf(settingsPrefs.getBoolean("controls_auto_hide", true)) }
+    var controlsHideSeconds by remember { mutableIntStateOf(settingsPrefs.getInt("controls_hide_seconds", 3)) }
+    var rememberAspect by remember { mutableStateOf(settingsPrefs.getBoolean("remember_aspect", true)) }
+    var keepBrightness by remember { mutableStateOf(settingsPrefs.getBoolean("keep_brightness", false)) }
+    var skipInterval by remember { mutableIntStateOf(settingsPrefs.getInt("skip_interval", 10)) }
+    fun saveSetting(key: String, value: Any) { settingsPrefs.edit().apply { when (value) { is String -> putString(key, value); is Boolean -> putBoolean(key, value); is Int -> putInt(key, value) } }.apply() }
 
     Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 18.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -292,6 +316,7 @@ private fun OwnPlayerScreen(
                 Text("OWN PLAYER", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
                 Text("Your sound. Your space.", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
             }
+            IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Settings", tint = Color.White) }
             IconButton(onClick = { showTools = true }) { Icon(Icons.Default.Tune, "Player tools", tint = Color.White) }
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Scan media", tint = Color.White) }
         }
@@ -398,6 +423,36 @@ private fun OwnPlayerScreen(
         }
     }
 
+    if (showSettings) AlertDialog(onDismissRequest = { showSettings = false }, title = { Text("Video player settings") },
+        text = { Column(Modifier.fillMaxWidth().heightIn(max = 520.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("SCREEN ORIENTATION", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            listOf("Auto by video", "Auto rotate", "Portrait", "Landscape").forEach { value ->
+                Row(Modifier.fillMaxWidth().clickable { orientation = value; saveSetting("orientation", value); onOrientation(value) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = orientation == value, onClick = { orientation = value; saveSetting("orientation", value); onOrientation(value) })
+                    Text(value, color = Color.White)
+                }
+            }
+            HorizontalDivider()
+            Text("GESTURES", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Swipe for volume", color = Color.White); Text("Adjust volume on the right side", color = Muted, fontSize = 11.sp) }; Switch(volumeGesture, { volumeGesture = it; saveSetting("volume_gesture", it) }) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Swipe for brightness", color = Color.White); Text("Adjust brightness on the left side", color = Muted, fontSize = 11.sp) }; Switch(brightnessGesture, { brightnessGesture = it; saveSetting("brightness_gesture", it) }) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Pinch to zoom", color = Color.White); Text("Zoom in and out with two fingers", color = Muted, fontSize = 11.sp) }; Switch(pinchZoom, { pinchZoom = it; saveSetting("pinch_zoom", it) }) }
+            HorizontalDivider()
+            Text("CONTROLS & DISPLAY", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Controls auto-hide", color = Color.White); Text("Hide playback controls automatically", color = Muted, fontSize = 11.sp) }; Switch(controlsAutoHide, { controlsAutoHide = it; saveSetting("controls_auto_hide", it) }) }
+            if (controlsAutoHide) {
+                Text("Hide after: ${controlsHideSeconds}s", color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(2, 3, 5, 10).forEach { sec -> FilterChip(selected = controlsHideSeconds == sec, onClick = { controlsHideSeconds = sec; saveSetting("controls_hide_seconds", sec) }, label = { Text("${sec}s") }) } }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Remember aspect ratio", color = Color.White); Text("Keep the last selected fit / zoom mode", color = Muted, fontSize = 11.sp) }; Switch(rememberAspect, { rememberAspect = it; saveSetting("remember_aspect", it) }) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Keep brightness level", color = Color.White); Text("Do not reset brightness when video closes", color = Muted, fontSize = 11.sp) }; Switch(keepBrightness, { keepBrightness = it; saveSetting("keep_brightness", it) }) }
+            HorizontalDivider()
+            Text("PLAYBACK", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Text("Seek interval: ${skipInterval} seconds", color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(5, 10, 15, 30).forEach { sec -> FilterChip(selected = skipInterval == sec, onClick = { skipInterval = sec; saveSetting("skip_interval", sec) }, label = { Text("${sec}s") }) } }
+            Text("More playback options such as auto-play next, resume threshold, speed-on-hold and private vault will be added in the next feature pass.", color = Muted, fontSize = 11.sp)
+        } }, confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } })
+
     if (showCreatePlaylist) AlertDialog(onDismissRequest = { showCreatePlaylist = false }, title = { Text("Create playlist") },
         text = { OutlinedTextField(value = newPlaylistName, onValueChange = { newPlaylistName = it }, label = { Text("Playlist name") }, singleLine = true) },
         confirmButton = { TextButton(onClick = { onCreatePlaylist(newPlaylistName); newPlaylistName = ""; showCreatePlaylist = false }) { Text("Create") } },
@@ -440,8 +495,10 @@ private fun OwnPlayerScreen(
                             var scaling = false
                             val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                                 override fun onScale(detector: ScaleGestureDetector): Boolean {
-                                    if (detector.scaleFactor > 1.04f) resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                                    else if (detector.scaleFactor < 0.96f) resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    if (pinchZoom) {
+                                        if (detector.scaleFactor > 1.04f) resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                        else if (detector.scaleFactor < 0.96f) resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                    }
                                     return true
                                 }
                             })
@@ -463,14 +520,14 @@ private fun OwnPlayerScreen(
                                             val duration = controller?.duration?.takeIf { it > 0 } ?: 0L
                                             if (duration > 0) controller?.seekTo((startPosition + ((dx / view.width) * duration.toFloat()).toLong()).coerceIn(0L, duration))
                                         } else if (abs(dy) > 34f) {
-                                            if (downX < view.width / 2f) {
+                                            if (downX < view.width / 2f && brightnessGesture) {
                                                 val activity = context as? android.app.Activity
                                                 activity?.window?.let { window ->
                                                     val params = window.attributes
                                                     params.screenBrightness = (1f - dy / view.height).coerceIn(0.05f, 1f)
                                                     window.attributes = params
                                                 }
-                                            } else {
+                                            } else if (downX >= view.width / 2f && volumeGesture) {
                                                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
                                                 audio.setStreamVolume(AudioManager.STREAM_MUSIC, (startVolume - dy / view.height * max).toInt().coerceIn(0, max), 0)
                                             }
