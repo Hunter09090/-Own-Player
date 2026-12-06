@@ -433,7 +433,6 @@ private fun OwnPlayerScreen(
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                            this@MainActivity.playerView = this
                             val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                             var downX = 0f; var downY = 0f; var startPosition = 0L
                             var startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
