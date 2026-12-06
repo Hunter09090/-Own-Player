@@ -43,14 +43,21 @@ class SecureVault(context: Context) {
         val id = UUID.randomUUID().toString()
         val target = File(directory, "$id.vault")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        FileOutputStream(target).use { output ->
-            output.write(cipher.iv)
-            val encrypted = javax.crypto.CipherOutputStream(output, cipher)
-            context.contentResolver.openInputStream(source)?.use { input -> input.copyTo(encrypted) }
-                ?: throw IllegalArgumentException("Cannot open selected file")
-            encrypted.close()
+        try {
+            FileOutputStream(target).use { output ->
+                output.write(cipher.iv)
+                javax.crypto.CipherOutputStream(output, cipher).use { encrypted ->
+                    val input = context.contentResolver.openInputStream(source)
+                        ?: throw IllegalArgumentException("Cannot open selected file")
+                    input.use { it.copyTo(encrypted) }
+                }
+            }
+            return id
+        } catch (error: Exception) {
+            // Never leave a partial ciphertext file that looks like a valid vault item.
+            target.delete()
+            throw error
         }
-        return id
     }
 
     fun entries(): List<Entry> = directory.listFiles { f -> f.isFile && f.extension == "vault" }
@@ -61,7 +68,12 @@ class SecureVault(context: Context) {
         require(source.isFile) { "Vault item not found" }
         FileInputStream(source).use { input ->
             val iv = ByteArray(12)
-            require(input.read(iv) == iv.size) { "Invalid vault file" }
+            var offset = 0
+            while (offset < iv.size) {
+                val count = input.read(iv, offset, iv.size - offset)
+                require(count > 0) { "Invalid vault file" }
+                offset += count
+            }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
             }
