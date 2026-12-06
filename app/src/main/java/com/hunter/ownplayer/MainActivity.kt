@@ -342,7 +342,7 @@ private fun OwnPlayerScreen(
     var exportVaultId by remember { mutableStateOf<String?>(null) }
     val vault = remember { SecureVault(context) }
     val importVaultLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { try { vault.import(context, uri); vaultItems = vault.entries() } catch (e: Exception) { android.widget.Toast.makeText(context, "Import failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
+        if (uri != null) { try { vault.importFile(context, uri); vaultItems = vault.entries() } catch (e: Exception) { android.widget.Toast.makeText(context, "Import failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
     }
     val exportVaultLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val id = exportVaultId; exportVaultId = null
