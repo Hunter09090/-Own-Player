@@ -6,6 +6,12 @@ import android.content.ContentUris
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.app.PictureInPictureParams
+import android.util.Rational
+import android.content.Intent
+import android.net.Uri
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -30,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.C
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
@@ -47,6 +54,17 @@ class MainActivity : ComponentActivity() {
     private var currentTitle by mutableStateOf("Choose a song")
     private var playing by mutableStateOf(false)
     private var selectedVideo by mutableStateOf<VideoFile?>(null)
+    private lateinit var libraryStore: PlayerLibraryStore
+    private var favoriteUris by mutableStateOf<Set<String>>(emptySet())
+    private var shuffleEnabled by mutableStateOf(false)
+    private var repeatMode by mutableIntStateOf(0)
+    private val timerHandler = Handler(Looper.getMainLooper())
+    private var sleepTimerRunnable: Runnable? = null
+    private var sleepTimerMinutes by mutableIntStateOf(0)
+    private var subtitleUri: Uri? = null
+    private val subtitlePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }; subtitleUri = uri; playSelectedVideoWithSubtitle() }
+    }
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         scanLibrary()
@@ -54,15 +72,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        libraryStore = PlayerLibraryStore(this)
+        favoriteUris = libraryStore.favorites()
         requestMediaPermissions()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener({ controller = future.get() }, ContextCompat.getMainExecutor(this))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Panel, primary = Accent, onBackground = Color.White, onSurface = Color.White)) {
-                OwnPlayerScreen(songs, videos, currentTitle, playing, selectedVideo, controller,
+                OwnPlayerScreen(songs, videos, currentTitle, playing, selectedVideo, controller, favoriteUris, shuffleEnabled, repeatMode,
                     { requestMediaPermissions(); scanLibrary() }, { playSong(it) }, { playVideo(it) },
-                    { togglePlayback() }, { selectedVideo = null })
+                    { togglePlayback() }, { selectedVideo = null }, { toggleFavorite(it) }, { toggleShuffle() }, { cycleRepeat() },
+                    { startSleepTimer(it) }, { showEqualizer() }, { openSubtitlePicker() }, { enterPip() })
             }
         }
     }
@@ -116,22 +137,63 @@ class MainActivity : ComponentActivity() {
 
     private fun playSong(song: Song) {
         val c = controller ?: return
-        c.setMediaItems(songs.map { MediaItem.fromUri(it.uri) }, songs.indexOf(song), 0L)
+        libraryStore.addRecent(song.uri.toString())
+        c.shuffleModeEnabled = shuffleEnabled
+        c.repeatMode = repeatMode
+        c.setMediaItems(songs.map { MediaItem.fromUri(it.uri) }, songs.indexOf(song), libraryStore.lastPosition(song.uri.toString()))
         c.prepare(); c.play()
         currentTitle = song.title; playing = true
     }
 
     private fun playVideo(video: VideoFile) {
         val c = controller ?: return
-        c.setMediaItem(MediaItem.fromUri(video.uri)); c.prepare(); c.play()
+        libraryStore.addRecent(video.uri.toString())
+        val startAt = libraryStore.lastPosition(video.uri.toString())
+        c.setMediaItem(MediaItem.fromUri(video.uri)); c.prepare(); if (startAt > 0) c.seekTo(startAt); c.play()
         currentTitle = video.name; playing = true; selectedVideo = video
     }
 
+    private fun toggleFavorite(uri: String) { favoriteUris = if (libraryStore.toggleFavorite(uri)) libraryStore.favorites() else libraryStore.favorites() }
+    private fun toggleShuffle() { shuffleEnabled = !shuffleEnabled; controller?.shuffleModeEnabled = shuffleEnabled }
+    private fun cycleRepeat() { repeatMode = (repeatMode + 1) % 3; controller?.repeatMode = repeatMode }
+    private fun startSleepTimer(minutes: Int) {
+        sleepTimerRunnable?.let(timerHandler::removeCallbacks)
+        sleepTimerMinutes = minutes
+        if (minutes > 0) {
+            val task = Runnable { controller?.pause(); playing = false; sleepTimerMinutes = 0 }
+            sleepTimerRunnable = task
+            timerHandler.postDelayed(task, minutes * 60_000L)
+        }
+    }
+    private fun showEqualizer() { equalizerVisible = true }
+    private var equalizerVisible by mutableStateOf(false)
+    private fun openSubtitlePicker() { subtitlePicker.launch(arrayOf("text/*", "application/x-subrip", "application/octet-stream")) }
+    private fun playSelectedVideoWithSubtitle() {
+        val v = selectedVideo ?: return
+        val uri = subtitleUri ?: return
+        val mime = if (uri.toString().endsWith(".vtt", true)) "text/vtt" else "application/subrip"
+        val item = MediaItem.Builder().setUri(v.uri).setSubtitleConfigurations(listOf(
+            MediaItem.SubtitleConfiguration.Builder(uri).setMimeType(mime).setLanguage("und").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
+        )).build()
+        controller?.setMediaItem(item); controller?.prepare(); controller?.play()
+    }
+    private fun enterPip() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && selectedVideo != null) {
+            try { enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()) } catch (_: Exception) { }
+        }
+    }
     private fun togglePlayback() {
         controller?.let { if (it.isPlaying) it.pause() else it.play(); playing = it.isPlaying }
     }
 
+    override fun onPause() {
+        super.onPause()
+        val uri = controller?.currentMediaItem?.localConfiguration?.uri?.toString()
+        if (!uri.isNullOrBlank()) libraryStore.savePosition(uri, controller?.currentPosition ?: 0L)
+    }
+
     override fun onDestroy() {
+        sleepTimerRunnable?.let(timerHandler::removeCallbacks)
         controller?.release()
         super.onDestroy()
     }
@@ -140,10 +202,18 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun OwnPlayerScreen(
     songs: List<Song>, videos: List<VideoFile>, currentTitle: String, playing: Boolean, selectedVideo: VideoFile?, controller: MediaController?,
-    onRefresh: () -> Unit, onPlay: (Song) -> Unit, onPlayVideo: (VideoFile) -> Unit, onToggle: () -> Unit, onCloseVideo: () -> Unit
+    favorites: Set<String>, shuffleEnabled: Boolean, repeatMode: Int,
+    onRefresh: () -> Unit, onPlay: (Song) -> Unit, onPlayVideo: (VideoFile) -> Unit, onToggle: () -> Unit, onCloseVideo: () -> Unit,
+    onFavorite: (String) -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onSleepTimer: (Int) -> Unit,
+    onEqualizer: () -> Unit, onSubtitle: () -> Unit, onPip: () -> Unit
 ) {
     var tab by remember { mutableStateOf("Music") }
     var search by remember { mutableStateOf("") }
+    var showTools by remember { mutableStateOf(false) }
+    var showSleep by remember { mutableStateOf(false) }
+    var showEqualizerDialog by remember { mutableStateOf(false) }
+    var bass by remember { mutableFloatStateOf(0.35f) }
+    var eqEnabled by remember { mutableStateOf(true) }
     Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 18.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 25.dp, bottom = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(46.dp).background(Accent, RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
@@ -153,6 +223,7 @@ private fun OwnPlayerScreen(
                 Text("OWN PLAYER", color = Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                 Text("Music • Video • Offline", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
             }
+            IconButton(onClick = { showTools = true }) { Icon(Icons.Default.Tune, "Player tools", tint = Color.White) }
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Scan media", tint = Color.White) }
         }
         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(4.dp)) {
@@ -180,6 +251,10 @@ private fun OwnPlayerScreen(
             }
         }
         if (tab == "Music") {
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = shuffleEnabled, onClick = onShuffle, label = { Text("Shuffle") }, leadingIcon = { Icon(Icons.Default.Shuffle, null) })
+                FilterChip(selected = repeatMode != 0, onClick = onRepeat, label = { Text(when (repeatMode) { 1 -> "Repeat all"; 2 -> "Repeat one"; else -> "Repeat off" }) }, leadingIcon = { Icon(Icons.Default.Repeat, null) })
+            }
             val filtered = songs.filter { it.title.contains(search, true) || it.artist.contains(search, true) }
             if (filtered.isEmpty()) EmptyLibrary("No music found", "Add audio files to your phone and scan again.", Icons.Default.MusicNote)
             else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
@@ -190,6 +265,7 @@ private fun OwnPlayerScreen(
                             Text(song.title, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(song.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
                         }
+                        IconButton(onClick = { onFavorite(song.uri.toString()) }) { Icon(if (favorites.contains(song.uri.toString())) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = if (favorites.contains(song.uri.toString())) Accent else Muted) }
                         Text(formatDuration(song.duration), color = Muted, fontSize = 11.sp)
                     }
                 }
@@ -220,12 +296,26 @@ private fun OwnPlayerScreen(
             Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, null, tint = Accent)
         }
     }
+    if (showTools) AlertDialog(onDismissRequest = { showTools = false }, title = { Text("Premium player tools") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Sleep timer", color = Accent); Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(15, 30, 45, 60).forEach { m -> OutlinedButton(onClick = { onSleepTimer(m); showTools = false }) { Text("${m}m") } } }
+            OutlinedButton(onClick = { showEqualizerDialog = true; showTools = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Equalizer, null); Spacer(Modifier.width(8.dp)); Text("Equalizer & Bass Boost") }
+            Text("Background playback is handled by the media session service.", color = Muted, fontSize = 12.sp)
+        } }, confirmButton = { TextButton(onClick = { onSleepTimer(0); showTools = false }) { Text("Cancel timer") } })
+    if (showEqualizerDialog) AlertDialog(onDismissRequest = { showEqualizerDialog = false }, title = { Text("Equalizer & Bass Boost") },
+        text = { Column {
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("Equalizer", modifier = Modifier.weight(1f)); Switch(eqEnabled, { eqEnabled = it; PlaybackService.instance?.setEqualizerEnabled(it) }) }
+            Text("Bass boost", color = Accent); Slider(value = bass, onValueChange = { bass = it; PlaybackService.instance?.setBassStrength((it * 1000).toInt()) })
+            Text("Adjustments apply to supported audio output devices.", color = Muted, fontSize = 11.sp)
+        } }, confirmButton = { TextButton(onClick = { showEqualizerDialog = false }) { Text("Done") } })
     if (selectedVideo != null) {
         androidx.compose.ui.window.Dialog(onDismissRequest = onCloseVideo, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
             Column(Modifier.fillMaxSize().background(Color.Black)) {
                 Row(Modifier.fillMaxWidth().background(Bg).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onCloseVideo) { Icon(Icons.Default.ArrowBack, "Close video", tint = Color.White) }
                     Text(selectedVideo.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    IconButton(onClick = onSubtitle) { Icon(Icons.Default.Subtitles, "Load subtitle", tint = Accent) }
+                    IconButton(onClick = onPip) { Icon(Icons.Default.PictureInPictureAlt, "Picture in picture", tint = Accent) }
                 }
                 AndroidView(factory = { context ->
                     PlayerView(context).apply {
