@@ -30,7 +30,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
-    fun setBassStrength(value: Int) {
+    fun audioSessionId(): Int = try { mediaSession?.player?.audioSessionId ?: 0 } catch (_: Exception) { 0 }\n\n    fun setBassStrength(value: Int) {
         try { bassBoost?.setStrength(value.coerceIn(0, 1000).toShort()) } catch (_: Exception) { }
     }
 
