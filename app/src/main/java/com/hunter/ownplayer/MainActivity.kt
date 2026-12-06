@@ -198,9 +198,8 @@ class MainActivity : ComponentActivity() {
         if (!playlists.containsKey(clean)) libraryStore.savePlaylist(clean, emptyList())
         refreshLibraryState()
     }
-    private fun addSongToPlaylist(name: String, selectedVideo: VideoFile?) {
-        val uri = controller?.currentMediaItem?.localConfiguration?.uri?.toString()
-        if (uri != null) libraryStore.savePlaylist(name, (playlists[name].orEmpty() + uri).distinct())
+    private fun addSongToPlaylist(name: String, uri: String) {
+        if (uri.isNotBlank()) libraryStore.savePlaylist(name, (playlists[name].orEmpty() + uri).distinct())
         refreshLibraryState()
     }
     private fun toggleShuffle() { shuffleEnabled = !shuffleEnabled; controller?.shuffleModeEnabled = shuffleEnabled }
@@ -438,7 +437,7 @@ private fun OwnPlayerScreen(
                             resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                            playerView = this
+                            this@MainActivity.playerView = this
                             val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
                             var downX = 0f; var downY = 0f; var startPosition = 0L
                             var startVolume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
