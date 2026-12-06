@@ -215,7 +215,7 @@ class MainActivity : ComponentActivity() {
     private fun showEqualizer() {
         val intent = Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
         intent.putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, packageName)
-        intent.putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, controller?.audioSessionId ?: 0)
+        intent.putExtra(android.media.audiofx.AudioEffect.EXTRA_AUDIO_SESSION, PlaybackService.instance?.audioSessionId() ?: 0)
         try { startActivityForResult(intent, 71) } catch (_: Exception) {
             Toast.makeText(this, "Equalizer is not available on this device", Toast.LENGTH_SHORT).show()
         }
@@ -467,7 +467,7 @@ private fun OwnPlayerScreen(
                                         val dx = event.x - downX; val dy = event.y - downY
                                         if (abs(dx) > abs(dy) && abs(dx) > 34f) {
                                             val duration = controller?.duration?.takeIf { it > 0 } ?: 0L
-                                            if (duration > 0) controller?.seekTo((startPosition + (dx / view.width * duration)).coerceIn(0L, duration))
+                                            if (duration > 0) controller?.seekTo((startPosition + ((dx / view.width) * duration.toFloat()).toLong()).coerceIn(0L, duration))
                                         } else if (abs(dy) > 34f) {
                                             if (downX < view.width / 2f) {
                                                 val activity = context as? android.app.Activity
