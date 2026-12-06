@@ -75,7 +75,6 @@ class MainActivity : ComponentActivity() {
     private var shuffleEnabled by mutableStateOf(false)
     private var repeatMode by mutableIntStateOf(0)
     private var selectedSubtitle: Uri? = null
-    private var playerView: PlayerView? = null
     private var screenLocked by mutableStateOf(false)
     private var zoomed by mutableStateOf(false)
     private var trackDialog by mutableStateOf(false)
@@ -108,7 +107,7 @@ class MainActivity : ComponentActivity() {
                     { toggleFavorite(it) }, { toggleShuffle() }, { cycleRepeat() }, { startSleepTimer(it) },
                     { showEqualizer() }, { openSubtitlePicker() }, { enterPip() },
                     { createPlaylist(it) }, { name, uri -> addSongToPlaylist(name, uri) },
-                    { playUri(it) }, { screenLocked = !screenLocked }, { zoomed = !zoomed; applyZoom() },
+                    { playUri(it) }, { screenLocked = !screenLocked }, { zoomed = !zoomed },
                     { trackDialog = true }, { trackDialog = false }, { group, track -> selectAudioTrack(group, track) }
                 )
             }
@@ -237,10 +236,6 @@ class MainActivity : ComponentActivity() {
     private fun togglePlayback() {
         controller?.let { if (it.isPlaying) it.pause() else it.play(); playing = it.isPlaying }
     }
-    private fun applyZoom() {
-        playerView?.resizeMode = if (zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
-    }
-
     private fun selectAudioTrack(groupIndex: Int, trackIndex: Int) {
         val tracks = controller?.currentTracks ?: return
         val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
@@ -488,7 +483,10 @@ private fun OwnPlayerScreen(
                                 }
                             }
                         }
-                    }, update = { it.player = controller }, modifier = Modifier.fillMaxSize())
+                    }, update = { view ->
+                        view.player = controller
+                        view.resizeMode = if (zoomed) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    }, modifier = Modifier.fillMaxSize())
                     if (screenLocked) Box(Modifier.fillMaxSize().background(Color(0x55000000)).clickable { onLock() }, contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(Icons.Default.Lock, null, tint = Accent, modifier = Modifier.size(42.dp))
