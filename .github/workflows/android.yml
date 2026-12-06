@@ -25,3 +25,5 @@ jobs:
           name: Own-Player-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+# Build validation trigger
