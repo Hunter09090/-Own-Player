@@ -39,7 +39,7 @@ class SecureVault(context: Context) {
         return generator.generateKey()
     }
 
-    fun import(context: Context, source: Uri): String {
+    fun importFile(context: Context, source: Uri): String {
         val id = UUID.randomUUID().toString()
         val target = File(directory, "$id.vault")
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
