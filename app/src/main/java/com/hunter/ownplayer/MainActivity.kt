@@ -67,6 +67,7 @@ private val Muted = Color(0xFF91A0B5)
 class MainActivity : ComponentActivity() {
     private var songs by mutableStateOf<List<Song>>(emptyList())
     private var videos by mutableStateOf<List<VideoFile>>(emptyList())
+    private var pictures by mutableStateOf<List<PictureFile>>(emptyList())
     private var controller by mutableStateOf<MediaController?>(null)
     private var currentTitle by mutableStateOf("Choose a song")
     private var playing by mutableStateOf(false)
@@ -103,7 +104,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Panel, primary = Accent, onBackground = Color.White, onSurface = Color.White)) {
                 OwnPlayerScreen(
-                    songs, videos, currentTitle, playing, selectedVideo, controller, favoriteUris, recentUris, playlists,
+                    songs, videos, pictures, currentTitle, playing, selectedVideo, controller, favoriteUris, recentUris, playlists,
                     shuffleEnabled, repeatMode, screenLocked, zoomed, trackDialog,
                     { requestMediaPermissions(); scanLibrary() }, { playSong(it) }, { playVideo(it) },
                     { togglePlayback() }, { selectedVideo = null; screenLocked = false; requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED },
@@ -135,7 +136,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestMediaPermissions() {
-        val permissions = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO)
+        val permissions = if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.READ_MEDIA_AUDIO, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_IMAGES)
             else arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         val missing = permissions.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray()) else scanLibrary()
@@ -145,8 +146,9 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED) loadSongs()
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) loadVideos()
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED) loadPictures()
         } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
-            loadSongs(); loadVideos()
+            loadSongs(); loadVideos(); loadPictures()
         }
     }
 
@@ -179,6 +181,20 @@ class MainActivity : ComponentActivity() {
             }
         }
         videos = list
+    }
+
+    private fun loadPictures() {
+        val list = mutableListOf<PictureFile>()
+        val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE)
+        contentResolver.query(collection, projection, null, null, MediaStore.Images.Media.DATE_ADDED + " DESC")?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(c.getColumnIndexOrThrow(MediaStore.Images.Media._ID))
+                list += PictureFile(id, c.getString(c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)) ?: "Image",
+                    c.getLong(c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)), ContentUris.withAppendedId(collection, id))
+            }
+        }
+        pictures = list
     }
 
     private fun playSong(song: Song) {
@@ -294,7 +310,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun OwnPlayerScreen(
-    songs: List<Song>, videos: List<VideoFile>, currentTitle: String, playing: Boolean, selectedVideo: VideoFile?, controller: MediaController?,
+    songs: List<Song>, videos: List<VideoFile>, pictures: List<PictureFile>, currentTitle: String, playing: Boolean, selectedVideo: VideoFile?, controller: MediaController?,
     favorites: Set<String>, recentUris: List<String>, playlists: Map<String, List<String>>, shuffleEnabled: Boolean, repeatMode: Int,
     screenLocked: Boolean, zoomed: Boolean, trackDialog: Boolean,
     onRefresh: () -> Unit, onPlay: (Song) -> Unit, onPlayVideo: (VideoFile) -> Unit, onToggle: () -> Unit, onCloseVideo: () -> Unit,
@@ -304,6 +320,8 @@ private fun OwnPlayerScreen(
     onSelectTrack: (Int, Int) -> Unit, onOrientation: (String) -> Unit
 ) {
     var tab by remember { mutableStateOf("Music") }
+    var videoGrid by remember { mutableStateOf(false) }
+    var videoSort by remember { mutableStateOf("Recent") }
     var section by remember { mutableStateOf("Library") }
     var search by remember { mutableStateOf("") }
     var showTools by remember { mutableStateOf(false) }
@@ -345,11 +363,11 @@ private fun OwnPlayerScreen(
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Scan media", tint = Color.White) }
         }
         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(4.dp)) {
-            listOf("Music", "Videos").forEach { item ->
+            listOf("Music", "Videos", "Pictures").forEach { item ->
                 Box(Modifier.weight(1f).background(if (tab == item) Accent else Color.Transparent, RoundedCornerShape(12.dp))
                     .clickable { tab = item; section = "Library" }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (item == "Music") Icons.Default.MusicNote else Icons.Default.VideoLibrary, null,
+                        Icon(when (item) { "Music" -> Icons.Default.MusicNote; "Videos" -> Icons.Default.VideoLibrary; else -> Icons.Default.PhotoLibrary }, null,
                             tint = if (tab == item) Bg else Muted, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(7.dp)); Text(item, color = if (tab == item) Bg else Color.White, fontWeight = FontWeight.SemiBold)
                     }
@@ -420,8 +438,58 @@ private fun OwnPlayerScreen(
                     }
                 }
             }
+        } else if (tab == "Videos") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf("Recent", "Name", "Size", "Duration").forEach { mode ->
+                    FilterChip(selected = videoSort == mode, onClick = { videoSort = mode }, label = { Text(mode, fontSize = 10.sp) })
+                }
+                Spacer(Modifier.weight(1f))
+                IconButton(onClick = { videoGrid = !videoGrid }) { Icon(if (videoGrid) Icons.Default.ViewList else Icons.Default.GridView, "Toggle layout", tint = Accent) }
+            }
+            val filtered = videos.filter { it.name.contains(search, true) }.let { list ->
+                when (videoSort) {
+                    "Name" -> list.sortedBy { it.name.lowercase() }
+                    "Size" -> list.sortedByDescending { it.size }
+                    "Duration" -> list.sortedByDescending { it.duration }
+                    else -> list
+                }
+            }
+            if (filtered.isEmpty()) EmptyLibrary("No videos found", "Videos saved on your phone will appear here.", Icons.Default.VideoLibrary)
+            else if (videoGrid) androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(2), modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(filtered, key = { it.id }) { video ->
+                    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(14.dp)).clickable { onPlayVideo(video) }.padding(12.dp)) {
+                        MediaTile(Icons.Default.PlayArrow)
+                        Text(video.name, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                        Text("${formatDuration(video.duration)} • ${formatSize(video.size)}", color = Muted, fontSize = 10.sp)
+                    }
+                }
+            } else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+                items(filtered, key = { it.id }) { video ->
+                    Row(Modifier.fillMaxWidth().clickable { onPlayVideo(video) }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        MediaTile(Icons.Default.PlayArrow)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(video.name, color = Color.White, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${formatDuration(video.duration)} • ${formatSize(video.size)}", color = Muted, fontSize = 12.sp)
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
+                    }
+                }
+            }
         } else {
-            val filtered = videos.filter { it.name.contains(search, true) }
+            val filtered = pictures.filter { it.name.contains(search, true) }
+            if (filtered.isEmpty()) EmptyLibrary("No pictures found", "Images on your phone will appear here after granting photo access.", Icons.Default.PhotoLibrary)
+            else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(filtered, key = { it.id }) { picture ->
+                    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(6.dp)) {
+                        AndroidView(factory = { ctx -> android.widget.ImageView(ctx).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP } },
+                            update = { it.setImageURI(picture.uri) }, modifier = Modifier.fillMaxWidth().height(105.dp))
+                        Text(picture.name, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp).background(Panel, RoundedCornerShape(18.dp))
+
             if (filtered.isEmpty()) EmptyLibrary("No videos found", "Videos saved on your phone will appear here.", Icons.Default.VideoLibrary)
             else LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
                 items(filtered, key = { it.id }) { video ->
@@ -537,7 +605,7 @@ private fun OwnPlayerScreen(
                                     return true
                                 }
                             })
-                            setOnTouchListener { view, event ->
+                            videoSurfaceView?.setOnTouchListener { view, event ->
                                 if (screenLocked) return@setOnTouchListener true
                                 scaleDetector.onTouchEvent(event)
                                 when (event.actionMasked) {
