@@ -283,7 +283,7 @@ private fun OwnPlayerScreen(
     var showTools by remember { mutableStateOf(false) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
-    var showPlaylistPicker by remember { mutableStateOf(false) }
+    var showPlaylistPicker by remember { mutableStateOf(false) }\n    var pendingPlaylistUri by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
     var showTracks by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
@@ -370,7 +370,7 @@ private fun OwnPlayerScreen(
                                 Text(song.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
                             }
                             IconButton(onClick = { onFavorite(song.uri.toString()) }) { Icon(if (favorites.contains(song.uri.toString())) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = if (favorites.contains(song.uri.toString())) Accent else Muted) }
-                            if (section == "Library" || section == "Favorites" || section == "Recent" || section == "Playlists") IconButton(onClick = { showPlaylistPicker = true }) { Icon(Icons.Default.PlaylistAdd, "Add to playlist", tint = Accent) }
+                            if (section == "Library" || section == "Favorites" || section == "Recent" || section == "Playlists") IconButton(onClick = { pendingPlaylistUri = song.uri.toString(); showPlaylistPicker = true }) { Icon(Icons.Default.PlaylistAdd, "Add to playlist", tint = Accent) }
                             Text(formatDuration(song.duration), color = Muted, fontSize = 11.sp)
                         }
                     }
@@ -408,7 +408,7 @@ private fun OwnPlayerScreen(
         confirmButton = { TextButton(onClick = { onCreatePlaylist(newPlaylistName); newPlaylistName = ""; showCreatePlaylist = false }) { Text("Create") } },
         dismissButton = { TextButton(onClick = { showCreatePlaylist = false }) { Text("Cancel") } })
     if (showPlaylistPicker) AlertDialog(onDismissRequest = { showPlaylistPicker = false }, title = { Text("Add current track to playlist") },
-        text = { Column { playlists.keys.forEach { name -> TextButton(onClick = { onAddToPlaylist(name, controller?.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()); showPlaylistPicker = false }) { Text(name) } } } },
+        text = { Column { playlists.keys.forEach { name -> TextButton(onClick = { onAddToPlaylist(name, pendingPlaylistUri); showPlaylistPicker = false }) { Text(name) } } } },
         confirmButton = { TextButton(onClick = { showPlaylistPicker = false }) { Text("Close") } })
     if (showTools) AlertDialog(onDismissRequest = { showTools = false }, title = { Text("Premium tools") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -483,7 +483,7 @@ private fun OwnPlayerScreen(
                                         }
                                         true
                                     }
-                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> false
                                     else -> true
                                 }
                             }
