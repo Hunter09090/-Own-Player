@@ -282,7 +282,8 @@ private fun OwnPlayerScreen(
     var showTools by remember { mutableStateOf(false) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
     var newPlaylistName by remember { mutableStateOf("") }
-    var showPlaylistPicker by remember { mutableStateOf(false) }\n    var pendingPlaylistUri by remember { mutableStateOf("") }
+    var showPlaylistPicker by remember { mutableStateOf(false) }
+    var pendingPlaylistUri by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
     var showTracks by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
