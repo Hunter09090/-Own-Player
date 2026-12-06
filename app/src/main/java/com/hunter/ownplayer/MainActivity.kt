@@ -25,6 +25,7 @@ import android.content.res.Configuration
 import android.content.pm.ActivityInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
@@ -333,6 +334,17 @@ private fun OwnPlayerScreen(
     var showTracks by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showVault by remember { mutableStateOf(false) }
+    var vaultItems by remember { mutableStateOf(emptyList<SecureVault.Entry>()) }
+    var exportVaultId by remember { mutableStateOf<String?>(null) }
+    val vault = remember { SecureVault(context) }
+    val importVaultLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { try { vault.import(context, uri); vaultItems = vault.entries() } catch (e: Exception) { android.widget.Toast.makeText(context, "Import failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
+    }
+    val exportVaultLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val id = exportVaultId; exportVaultId = null
+        if (uri != null && id != null) { try { vault.export(context, id, uri); android.widget.Toast.makeText(context, "File exported", android.widget.Toast.LENGTH_SHORT).show() } catch (e: Exception) { android.widget.Toast.makeText(context, "Export failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
+    }
     val context = LocalContext.current
     val settingsPrefs = remember { context.getSharedPreferences("own_player_video_settings", Context.MODE_PRIVATE) }
     var orientation by remember { mutableStateOf(settingsPrefs.getString("orientation", "Auto by video") ?: "Auto by video") }
@@ -564,8 +576,35 @@ private fun OwnPlayerScreen(
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Sleep timer", color = Accent)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf(15, 30, 45, 60).forEach { m -> OutlinedButton(onClick = { onSleep(m); showTools = false }) { Text("${m}m") } } }
+            OutlinedButton(onClick = { vaultItems = vault.entries(); showVault = true; showTools = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("Private Vault") }
             Text("Background playback • Resume position • Offline library", color = Muted, fontSize = 12.sp)
         } }, confirmButton = { TextButton(onClick = { onSleep(0); showTools = false }) { Text("Cancel timer") } })
+
+    if (showVault) AlertDialog(
+        onDismissRequest = { showVault = false },
+        title = { Text("Private Vault") },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Files are encrypted with AES-256-GCM using a key protected by Android Keystore.", color = Muted, fontSize = 12.sp)
+                Button(onClick = { importVaultLauncher.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Import & encrypt file")
+                }
+                if (vaultItems.isEmpty()) Text("Your vault is empty.", color = Muted)
+                vaultItems.forEach { entry ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Lock, null, tint = Accent)
+                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                            Text("Encrypted file", color = Color.White)
+                            Text("${formatSize(entry.bytes)} • ${entry.id.take(8)}", color = Muted, fontSize = 10.sp)
+                        }
+                        IconButton(onClick = { exportVaultId = entry.id; exportVaultLauncher.launch("vault-file") }) { Icon(Icons.Default.FileDownload, "Decrypt and export", tint = Accent) }
+                        IconButton(onClick = { vault.delete(entry.id); vaultItems = vault.entries() }) { Icon(Icons.Default.Delete, "Delete", tint = Color(0xFFFF7777)) }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { showVault = false }) { Text("Done") } }
+    )
 
     if (selectedVideo != null) {
         androidx.compose.ui.window.Dialog(onDismissRequest = onCloseVideo, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
