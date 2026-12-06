@@ -11,13 +11,13 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
-    private lateinit var trackSelector: DefaultTrackSelector
+    private lateinit var trackSelector: DefaultTrackSelector\n    private var audioSessionIdValue: Int = 0
 
     override fun onCreate() {
         super.onCreate()
         instance = this
         trackSelector = DefaultTrackSelector(this)
-        val player = ExoPlayer.Builder(this).setTrackSelector(trackSelector).build()
+        val player = ExoPlayer.Builder(this).setTrackSelector(trackSelector).build()\n        audioSessionIdValue = player.audioSessionId
         mediaSession = MediaSession.Builder(this, player).build()
         try {
             equalizer = Equalizer(0, player.audioSessionId).apply { enabled = true }
@@ -30,7 +30,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
-    fun audioSessionId(): Int = try { mediaSession?.player?.audioSessionId ?: 0 } catch (_: Exception) { 0 }\n\n    fun setBassStrength(value: Int) {
+    fun audioSessionId(): Int = audioSessionIdValue\n\n    fun setBassStrength(value: Int) {
         try { bassBoost?.setStrength(value.coerceIn(0, 1000).toShort()) } catch (_: Exception) { }
     }
 
