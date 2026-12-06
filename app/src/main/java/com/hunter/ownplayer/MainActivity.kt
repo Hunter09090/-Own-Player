@@ -469,7 +469,7 @@ private fun OwnPlayerScreen(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Resume playback", color = Color.White); Text("Continue from the last saved position", color = Muted, fontSize = 11.sp) }; Switch(resumePlayback, { resumePlayback = it; saveSetting("resume_playback", it) }) }
             if (resumePlayback) {
                 Text("Resume threshold: ${resumeThreshold}s", color = Color.White)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0, 5, 10, 20, 30).forEach { sec -> FilterChip(selected = resumeThreshold == sec, onClick = { resumeThreshold = sec; saveSetting("resume_threshold_seconds", sec) }, label = { Text(if (sec == 0) "Always" else "${sec}s") }) }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0, 5, 10, 20, 30).forEach { sec -> FilterChip(selected = resumeThreshold == sec, onClick = { resumeThreshold = sec; saveSetting("resume_threshold_seconds", sec) }, label = { Text(if (sec == 0) "Always" else "${sec}s") }) } }
             }
             Text("Long-press 2× speed and double-tap seek are active in the video player.", color = Muted, fontSize = 11.sp)
         } }, confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } })
