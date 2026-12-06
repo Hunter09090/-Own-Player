@@ -107,9 +107,9 @@ class MainActivity : ComponentActivity() {
                     { togglePlayback() }, { selectedVideo = null; screenLocked = false },
                     { toggleFavorite(it) }, { toggleShuffle() }, { cycleRepeat() }, { startSleepTimer(it) },
                     { showEqualizer() }, { openSubtitlePicker() }, { enterPip() },
-                    { createPlaylist(it) }, { addSongToPlaylist(it, selectedVideo = null) },
+                    { createPlaylist(it) }, { name, uri -> addSongToPlaylist(name, uri) },
                     { playUri(it) }, { screenLocked = !screenLocked }, { zoomed = !zoomed; applyZoom() },
-                    { trackDialog = true }, { trackDialog = false }, { selectAudioTrack(it) }
+                    { trackDialog = true }, { trackDialog = false }, { group, track -> selectAudioTrack(group, track) }
                 )
             }
         }
@@ -273,7 +273,7 @@ private fun OwnPlayerScreen(
     screenLocked: Boolean, zoomed: Boolean, trackDialog: Boolean,
     onRefresh: () -> Unit, onPlay: (Song) -> Unit, onPlayVideo: (VideoFile) -> Unit, onToggle: () -> Unit, onCloseVideo: () -> Unit,
     onFavorite: (String) -> Unit, onShuffle: () -> Unit, onRepeat: () -> Unit, onSleep: (Int) -> Unit, onEqualizer: () -> Unit,
-    onSubtitle: () -> Unit, onPip: () -> Unit, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (String) -> Unit,
+    onSubtitle: () -> Unit, onPip: () -> Unit, onCreatePlaylist: (String) -> Unit, onAddToPlaylist: (String, String) -> Unit,
     onPlayUri: (String) -> Unit, onLock: () -> Unit, onZoom: () -> Unit, onShowTracks: () -> Unit, onHideTracks: () -> Unit,
     onSelectTrack: (Int, Int) -> Unit
 ) {
@@ -370,7 +370,7 @@ private fun OwnPlayerScreen(
                                 Text(song.artist, color = Muted, fontSize = 12.sp, maxLines = 1)
                             }
                             IconButton(onClick = { onFavorite(song.uri.toString()) }) { Icon(if (favorites.contains(song.uri.toString())) Icons.Default.Favorite else Icons.Default.FavoriteBorder, null, tint = if (favorites.contains(song.uri.toString())) Accent else Muted) }
-                            if (section == "Playlists") IconButton(onClick = { showPlaylistPicker = true }) { Icon(Icons.Default.PlaylistAdd, "Add to playlist", tint = Accent) }
+                            if (section == "Library" || section == "Favorites" || section == "Recent" || section == "Playlists") IconButton(onClick = { showPlaylistPicker = true }) { Icon(Icons.Default.PlaylistAdd, "Add to playlist", tint = Accent) }
                             Text(formatDuration(song.duration), color = Muted, fontSize = 11.sp)
                         }
                     }
@@ -408,7 +408,7 @@ private fun OwnPlayerScreen(
         confirmButton = { TextButton(onClick = { onCreatePlaylist(newPlaylistName); newPlaylistName = ""; showCreatePlaylist = false }) { Text("Create") } },
         dismissButton = { TextButton(onClick = { showCreatePlaylist = false }) { Text("Cancel") } })
     if (showPlaylistPicker) AlertDialog(onDismissRequest = { showPlaylistPicker = false }, title = { Text("Add current track to playlist") },
-        text = { Column { playlists.keys.forEach { name -> TextButton(onClick = { onAddToPlaylist(name); showPlaylistPicker = false }) { Text(name) } } } },
+        text = { Column { playlists.keys.forEach { name -> TextButton(onClick = { onAddToPlaylist(name, controller?.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()); showPlaylistPicker = false }) { Text(name) } } } },
         confirmButton = { TextButton(onClick = { showPlaylistPicker = false }) { Text("Close") } })
     if (showTools) AlertDialog(onDismissRequest = { showTools = false }, title = { Text("Premium tools") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
