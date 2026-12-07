@@ -334,6 +334,17 @@ private fun OwnPlayerScreen(
     var pendingPlaylistUri by remember { mutableStateOf("") }
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
     var selectedMusicGroup by remember { mutableStateOf<String?>(null) }
+    var selectedPicture by remember { mutableStateOf<PictureFile?>(null) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var currentSpeed by remember { mutableFloatStateOf(1f) }
+    var lastOpenedFile by remember { mutableStateOf<String?>(null) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+            lastOpenedFile = uri.lastPathSegment ?: uri.toString()
+            android.widget.Toast.makeText(context, "File selected", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     var showTracks by remember { mutableStateOf(false) }
     var gestureFeedback by remember { mutableStateOf("") }
     var showSleep by remember { mutableStateOf(false) }
@@ -379,11 +390,11 @@ private fun OwnPlayerScreen(
             IconButton(onClick = onRefresh) { Icon(Icons.Default.Refresh, "Scan media", tint = Color.White) }
         }
         Row(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(16.dp)).padding(4.dp)) {
-            listOf("Music", "Videos", "Pictures").forEach { item ->
+            listOf("Music", "Videos", "Pictures", "Files").forEach { item ->
                 Box(Modifier.weight(1f).background(if (tab == item) Accent else Color.Transparent, RoundedCornerShape(12.dp))
                     .clickable { tab = item; section = "Library" }.padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(when (item) { "Music" -> Icons.Default.MusicNote; "Videos" -> Icons.Default.VideoLibrary; else -> Icons.Default.PhotoLibrary }, null,
+                        Icon(when (item) { "Music" -> Icons.Default.MusicNote; "Videos" -> Icons.Default.VideoLibrary; "Pictures" -> Icons.Default.PhotoLibrary; else -> Icons.Default.FolderOpen }, null,
                             tint = if (tab == item) Bg else Muted, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(7.dp)); Text(item, color = if (tab == item) Bg else Color.White, fontWeight = FontWeight.SemiBold)
                     }
@@ -543,17 +554,27 @@ private fun OwnPlayerScreen(
                     }
                 }
             }
-        } else {
+        } else if (tab == "Pictures") {
             val filtered = pictures.filter { it.name.contains(search, true) }
             if (filtered.isEmpty()) EmptyLibrary("No pictures found", "Images on your phone will appear here after granting photo access.", Icons.Default.PhotoLibrary)
             else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filtered, key = { it.id }) { picture ->
-                    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(6.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(6.dp).clickable { selectedPicture = picture }) {
                         AndroidView(factory = { ctx -> android.widget.ImageView(ctx).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP } },
                             update = { it.setImageURI(picture.uri) }, modifier = Modifier.fillMaxWidth().height(105.dp))
                         Text(picture.name, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
+            }
+        } else {
+            Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Default.FolderOpen, null, tint = Accent, modifier = Modifier.size(54.dp))
+                Text("File Browser", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                Text("Browse files and folders with Android document picker.", color = Muted, fontSize = 12.sp)
+                Spacer(Modifier.height(14.dp))
+                Button(onClick = { filePicker.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FolderOpen, null); Spacer(Modifier.width(8.dp)); Text("Browse device files") }
+                if (lastOpenedFile != null) Text("Last selected: $lastOpenedFile", color = Muted, fontSize = 11.sp)
+                Text("Access is granted only to files you choose.", color = Muted, fontSize = 11.sp)
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 14.dp).background(Panel, RoundedCornerShape(18.dp))
@@ -652,6 +673,7 @@ private fun OwnPlayerScreen(
                 Row(Modifier.fillMaxWidth().background(Bg).padding(horizontal = 5.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = onCloseVideo) { Icon(Icons.Default.ArrowBack, "Close video", tint = Color.White) }
                     Text(selectedVideo.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { showSpeedDialog = true }) { Icon(Icons.Default.Speed, "Playback speed", tint = Accent) }
                     IconButton(onClick = onSubtitle) { Icon(Icons.Default.Subtitles, "Load subtitle", tint = Accent) }
                     IconButton(onClick = onShowTracks) { Icon(Icons.Default.Audiotrack, "Audio tracks", tint = Accent) }
                     IconButton(onClick = onZoom) { Icon(Icons.Default.AspectRatio, if (zoomed) "Fit video" else "Zoom video", tint = Accent) }
@@ -785,6 +807,32 @@ private fun OwnPlayerScreen(
             }
         }
     }
+    if (selectedPicture != null) {
+        val picture = selectedPicture!!
+        val pictureIndex = pictures.indexOfFirst { it.id == picture.id }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { selectedPicture = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(Modifier.fillMaxSize().background(Color.Black)) {
+                Row(Modifier.fillMaxWidth().background(Bg), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { selectedPicture = null }) { Icon(Icons.Default.Close, "Close gallery", tint = Color.White) }
+                    Text(picture.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text("${pictureIndex + 1}/${pictures.size}", color = Muted, modifier = Modifier.padding(end = 14.dp))
+                }
+                AndroidView(factory = { ctx -> android.widget.ImageView(ctx).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER } },
+                    update = { it.setImageURI(picture.uri) }, modifier = Modifier.weight(1f).fillMaxWidth())
+                Row(Modifier.fillMaxWidth().background(Bg).padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { if (pictureIndex > 0) selectedPicture = pictures[pictureIndex - 1] }, enabled = pictureIndex > 0) { Icon(Icons.Default.ChevronLeft, null); Text("Previous") }
+                    TextButton(onClick = { if (pictureIndex < pictures.lastIndex) selectedPicture = pictures[pictureIndex + 1] }, enabled = pictureIndex < pictures.lastIndex) { Text("Next"); Icon(Icons.Default.ChevronRight, null) }
+                }
+            }
+        }
+    }
+    if (showSpeedDialog) AlertDialog(onDismissRequest = { showSpeedDialog = false }, title = { Text("Playback speed") },
+        text = { Column { listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
+            Row(Modifier.fillMaxWidth().clickable { currentSpeed = speed; controller?.setPlaybackSpeed(speed); showSpeedDialog = false }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+                RadioButton(selected = currentSpeed == speed, onClick = { currentSpeed = speed; controller?.setPlaybackSpeed(speed); showSpeedDialog = false })
+                Text(if (speed == 1f) "Normal (1×)" else "${speed}×", color = Color.White)
+            }
+        } } }, confirmButton = { TextButton(onClick = { showSpeedDialog = false }) { Text("Done") } })
     if (trackDialog) {
         val audioGroups = controller?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO }.orEmpty()
         AlertDialog(onDismissRequest = onHideTracks, title = { Text("Audio tracks") },
