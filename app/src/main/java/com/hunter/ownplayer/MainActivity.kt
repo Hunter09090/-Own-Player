@@ -343,6 +343,7 @@ private fun OwnPlayerScreen(
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
     var selectedMusicGroup by remember { mutableStateOf<String?>(null) }
     var selectedPicture by remember { mutableStateOf<PictureFile?>(null) }
+    var pictureSlideshow by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var currentSpeed by remember { mutableFloatStateOf(1f) }
     var lastOpenedFile by remember { mutableStateOf<String?>(null) }
@@ -916,12 +917,34 @@ private fun OwnPlayerScreen(
     if (selectedPicture != null) {
         val picture = selectedPicture!!
         val pictureIndex = pictures.indexOfFirst { it.id == picture.id }
-        androidx.compose.ui.window.Dialog(onDismissRequest = { selectedPicture = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        LaunchedEffect(pictureSlideshow, picture.id) {
+            if (pictureSlideshow) {
+                kotlinx.coroutines.delay(3000L)
+                if (pictures.isNotEmpty()) selectedPicture = pictures[(pictureIndex + 1).mod(pictures.size)]
+            }
+        }
+        androidx.compose.ui.window.Dialog(onDismissRequest = { pictureSlideshow = false; selectedPicture = null }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
             Column(Modifier.fillMaxSize().background(Color.Black)) {
                 Row(Modifier.fillMaxWidth().background(Bg), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { selectedPicture = null }) { Icon(Icons.Default.Close, "Close gallery", tint = Color.White) }
+                    IconButton(onClick = { pictureSlideshow = false; selectedPicture = null }) { Icon(Icons.Default.Close, "Close gallery", tint = Color.White) }
                     Text(picture.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text("${pictureIndex + 1}/${pictures.size}", color = Muted, modifier = Modifier.padding(end = 14.dp))
+                    Text("${pictureIndex + 1}/${pictures.size}", color = Muted, modifier = Modifier.padding(end = 6.dp))
+                    IconButton(onClick = { onFavorite(picture.uri.toString()) }) {
+                        Icon(if (favorites.contains(picture.uri.toString())) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            "Toggle favorite", tint = if (favorites.contains(picture.uri.toString())) Accent else Color.White)
+                    }
+                    IconButton(onClick = {
+                        try {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "image/*"
+                                putExtra(Intent.EXTRA_STREAM, picture.uri)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(Intent.createChooser(share, "Share image"))
+                        } catch (_: Exception) {
+                            android.widget.Toast.makeText(context, "Unable to share this image", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }) { Icon(Icons.Default.Share, "Share image", tint = Color.White) }
                 }
                 AndroidView(factory = { ctx ->
                     ZoomableImageView(ctx) { direction ->
@@ -935,9 +958,18 @@ private fun OwnPlayerScreen(
                         view.post { view.resetZoom() }
                     }
                 }, modifier = Modifier.weight(1f).fillMaxWidth())
-                Row(Modifier.fillMaxWidth().background(Bg).padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { if (pictureIndex > 0) selectedPicture = pictures[pictureIndex - 1] }, enabled = pictureIndex > 0) { Icon(Icons.Default.ChevronLeft, null); Text("Previous") }
-                    TextButton(onClick = { if (pictureIndex < pictures.lastIndex) selectedPicture = pictures[pictureIndex + 1] }, enabled = pictureIndex < pictures.lastIndex) { Text("Next"); Icon(Icons.Default.ChevronRight, null) }
+                Row(Modifier.fillMaxWidth().background(Bg).padding(horizontal = 8.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { if (pictureIndex > 0) selectedPicture = pictures[pictureIndex - 1] }, enabled = pictureIndex > 0) {
+                        Icon(Icons.Default.ChevronLeft, null); Text("Previous")
+                    }
+                    FilledTonalButton(onClick = { pictureSlideshow = !pictureSlideshow }) {
+                        Icon(if (pictureSlideshow) Icons.Default.Pause else Icons.Default.PlayArrow, null)
+                        Spacer(Modifier.width(5.dp)); Text(if (pictureSlideshow) "Pause" else "Slideshow")
+                    }
+                    TextButton(onClick = { if (pictureIndex < pictures.lastIndex) selectedPicture = pictures[pictureIndex + 1] }, enabled = pictureIndex < pictures.lastIndex) {
+                        Text("Next"); Icon(Icons.Default.ChevronRight, null)
+                    }
                 }
             }
         }
