@@ -338,6 +338,7 @@ private fun OwnPlayerScreen(
     var showSpeedDialog by remember { mutableStateOf(false) }
     var currentSpeed by remember { mutableFloatStateOf(1f) }
     var lastOpenedFile by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
@@ -348,7 +349,6 @@ private fun OwnPlayerScreen(
     var showTracks by remember { mutableStateOf(false) }
     var gestureFeedback by remember { mutableStateOf("") }
     var showSleep by remember { mutableStateOf(false) }
-    val context = LocalContext.current
     var showSettings by remember { mutableStateOf(false) }
     var showVault by remember { mutableStateOf(false) }
     var vaultItems by remember { mutableStateOf(emptyList<SecureVault.Entry>()) }
