@@ -197,12 +197,24 @@ class MainActivity : FragmentActivity() {
     private fun loadPictures() {
         val list = mutableListOf<PictureFile>()
         val collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val projection = arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE)
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME
+        )
         contentResolver.query(collection, projection, null, null, MediaStore.Images.Media.DATE_ADDED + " DESC")?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(c.getColumnIndexOrThrow(MediaStore.Images.Media._ID))
-                list += PictureFile(id, c.getString(c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)) ?: "Image",
-                    c.getLong(c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)), ContentUris.withAppendedId(collection, id))
+                val folder = c.getString(c.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME))
+                    ?.takeIf { it.isNotBlank() } ?: "Other"
+                list += PictureFile(
+                    id,
+                    c.getString(c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)) ?: "Image",
+                    c.getLong(c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)),
+                    ContentUris.withAppendedId(collection, id),
+                    folder
+                )
             }
         }
         pictures = list
@@ -343,6 +355,7 @@ private fun OwnPlayerScreen(
     var selectedPlaylist by remember { mutableStateOf<String?>(null) }
     var selectedMusicGroup by remember { mutableStateOf<String?>(null) }
     var selectedPicture by remember { mutableStateOf<PictureFile?>(null) }
+    var selectedPictureFolder by remember { mutableStateOf("All photos") }
     var pictureSlideshow by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var currentSpeed by remember { mutableFloatStateOf(1f) }
@@ -581,14 +594,67 @@ private fun OwnPlayerScreen(
                 }
             }
         } else if (tab == "Pictures") {
-            val filtered = pictures.filter { it.name.contains(search, true) }
-            if (filtered.isEmpty()) EmptyLibrary("No pictures found", "Images on your phone will appear here after granting photo access.", Icons.Default.PhotoLibrary)
-            else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3), modifier = Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val folders = pictures.map { it.folder }.distinct().sorted()
+            val filtered = pictures.filter {
+                it.name.contains(search, true) &&
+                    (selectedPictureFolder == "All photos" || it.folder == selectedPictureFolder)
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                FilterChip(
+                    selected = selectedPictureFolder == "All photos",
+                    onClick = { selectedPictureFolder = "All photos" },
+                    label = { Text("All photos (${pictures.size})", fontSize = 11.sp) },
+                    leadingIcon = { Icon(Icons.Default.PhotoLibrary, null, modifier = Modifier.size(16.dp)) }
+                )
+                folders.forEach { folder ->
+                    val count = pictures.count { it.folder == folder }
+                    FilterChip(
+                        selected = selectedPictureFolder == folder,
+                        onClick = { selectedPictureFolder = folder },
+                        label = { Text("$folder ($count)", fontSize = 11.sp, maxLines = 1) },
+                        leadingIcon = { Icon(Icons.Default.Folder, null, modifier = Modifier.size(16.dp)) }
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (selectedPictureFolder == "All photos") "ALL ALBUMS" else selectedPictureFolder.uppercase(),
+                    color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                Text("${filtered.size} photos", color = Muted, fontSize = 11.sp)
+            }
+            if (filtered.isEmpty()) EmptyLibrary(
+                "No pictures found",
+                "Images in this album will appear here after scanning your gallery.",
+                Icons.Default.PhotoLibrary
+            )
+            else androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(3),
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(bottom = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(filtered, key = { it.id }) { picture ->
-                    Column(Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp)).padding(6.dp).clickable { selectedPicture = picture }) {
-                        AndroidView(factory = { ctx -> android.widget.ImageView(ctx).apply { scaleType = android.widget.ImageView.ScaleType.CENTER_CROP } },
-                            update = { it.setImageURI(picture.uri) }, modifier = Modifier.fillMaxWidth().height(105.dp))
-                        Text(picture.name, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Column(
+                        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp))
+                            .padding(6.dp).clickable { selectedPicture = picture }
+                    ) {
+                        AndroidView(
+                            factory = { ctx -> android.widget.ImageView(ctx).apply {
+                                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                            } },
+                            update = { it.setImageURI(picture.uri) },
+                            modifier = Modifier.fillMaxWidth().height(105.dp)
+                        )
+                        Text(
+                            picture.name, color = Color.White, fontSize = 10.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
