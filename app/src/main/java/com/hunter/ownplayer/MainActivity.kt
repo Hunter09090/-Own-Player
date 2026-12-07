@@ -364,6 +364,8 @@ private fun OwnPlayerScreen(
     var selectedMusicGroup by remember { mutableStateOf<String?>(null) }
     var selectedPicture by remember { mutableStateOf<PictureFile?>(null) }
     var selectedPictureFolder by remember { mutableStateOf("All photos") }
+    var pictureSelectionMode by remember { mutableStateOf(false) }
+    var selectedPictureIds by remember { mutableStateOf(setOf<Long>()) }
     var pictureSlideshow by remember { mutableStateOf(false) }
     var showPictureInfo by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
@@ -629,12 +631,35 @@ private fun OwnPlayerScreen(
                 }
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    if (selectedPictureFolder == "All photos") "ALL ALBUMS" else selectedPictureFolder.uppercase(),
-                    color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                Text("${filtered.size} photos", color = Muted, fontSize = 11.sp)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (pictureSelectionMode) "${selectedPictureIds.size} SELECTED" else if (selectedPictureFolder == "All photos") "ALL ALBUMS" else selectedPictureFolder.uppercase(),
+                        color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp
+                    )
+                    Text("${filtered.size} photos", color = Color.White, fontSize = 12.sp)
+                }
+                if (pictureSelectionMode && selectedPictureIds.isNotEmpty()) {
+                    TextButton(onClick = {
+                        val chosen = pictures.filter { selectedPictureIds.contains(it.id) }
+                        if (chosen.isNotEmpty()) {
+                            val sendIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                                type = "image/*"
+                                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(chosen.map { it.uri }))
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                clipData = android.content.ClipData.newUri(context.contentResolver, chosen.first().name, chosen.first().uri).also { clip ->
+                                    chosen.drop(1).forEach { clip.addItem(android.content.ClipData.Item(it.uri)) }
+                                }
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, "Share photos"))
+                        }
+                        selectedPictureIds = emptySet()
+                        pictureSelectionMode = false
+                    }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(4.dp)); Text("Share") }
+                }
+                TextButton(onClick = {
+                    pictureSelectionMode = !pictureSelectionMode
+                    selectedPictureIds = emptySet()
+                }) { Text(if (pictureSelectionMode) "Cancel" else "Select") }
             }
             if (filtered.isEmpty()) EmptyLibrary(
                 "No pictures found",
@@ -650,16 +675,27 @@ private fun OwnPlayerScreen(
             ) {
                 items(filtered, key = { it.id }) { picture ->
                     Column(
-                        Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(12.dp))
-                            .padding(6.dp).clickable { selectedPicture = picture }
+                        Modifier.fillMaxWidth().background(
+                            if (selectedPictureIds.contains(picture.id)) Accent.copy(alpha = 0.22f) else Panel,
+                            RoundedCornerShape(12.dp)
+                        ).padding(6.dp).clickable {
+                            if (pictureSelectionMode) {
+                                selectedPictureIds = if (selectedPictureIds.contains(picture.id)) selectedPictureIds - picture.id else selectedPictureIds + picture.id
+                            } else selectedPicture = picture
+                        }
                     ) {
-                        AndroidView(
+                        Box {
+                            AndroidView(
                             factory = { ctx -> android.widget.ImageView(ctx).apply {
                                 scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
                             } },
                             update = { it.setImageURI(picture.uri) },
-                            modifier = Modifier.fillMaxWidth().height(105.dp)
-                        )
+                                modifier = Modifier.fillMaxWidth().height(105.dp)
+                            )
+                            if (selectedPictureIds.contains(picture.id)) {
+                                Icon(Icons.Default.CheckCircle, null, tint = Accent, modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp))
+                            }
+                        }
                         Text(
                             picture.name, color = Color.White, fontSize = 10.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
