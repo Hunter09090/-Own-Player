@@ -201,7 +201,11 @@ class MainActivity : FragmentActivity() {
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
             MediaStore.Images.Media.SIZE,
-            MediaStore.Images.Media.BUCKET_DISPLAY_NAME
+            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
+            MediaStore.Images.Media.WIDTH,
+            MediaStore.Images.Media.HEIGHT,
+            MediaStore.Images.Media.MIME_TYPE,
+            MediaStore.Images.Media.DATE_ADDED
         )
         contentResolver.query(collection, projection, null, null, MediaStore.Images.Media.DATE_ADDED + " DESC")?.use { c ->
             while (c.moveToNext()) {
@@ -213,7 +217,11 @@ class MainActivity : FragmentActivity() {
                     c.getString(c.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)) ?: "Image",
                     c.getLong(c.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)),
                     ContentUris.withAppendedId(collection, id),
-                    folder
+                    folder,
+                    c.getInt(c.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)),
+                    c.getInt(c.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)),
+                    c.getString(c.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)) ?: "",
+                    c.getLong(c.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED))
                 )
             }
         }
@@ -357,6 +365,7 @@ private fun OwnPlayerScreen(
     var selectedPicture by remember { mutableStateOf<PictureFile?>(null) }
     var selectedPictureFolder by remember { mutableStateOf("All photos") }
     var pictureSlideshow by remember { mutableStateOf(false) }
+    var showPictureInfo by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var currentSpeed by remember { mutableFloatStateOf(1f) }
     var lastOpenedFile by remember { mutableStateOf<String?>(null) }
@@ -1011,6 +1020,9 @@ private fun OwnPlayerScreen(
                             android.widget.Toast.makeText(context, "Unable to share this image", android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }) { Icon(Icons.Default.Share, "Share image", tint = Color.White) }
+                    IconButton(onClick = { showPictureInfo = true }) {
+                        Icon(Icons.Default.Info, "Photo details", tint = Color.White)
+                    }
                 }
                 AndroidView(factory = { ctx ->
                     ZoomableImageView(ctx) { direction ->
@@ -1040,6 +1052,38 @@ private fun OwnPlayerScreen(
             }
         }
     }
+    if (showPictureInfo && selectedPicture != null) {
+        val infoPicture = selectedPicture!!
+        val dateText = if (infoPicture.dateAdded > 0L) {
+            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                .format(java.util.Date(infoPicture.dateAdded * 1000L))
+        } else "Not available"
+        AlertDialog(
+            onDismissRequest = { showPictureInfo = false },
+            title = { Text("Photo details") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    @Composable
+                    fun DetailRow(label: String, value: String) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(label, color = Muted, fontSize = 12.sp)
+                            Spacer(Modifier.width(12.dp))
+                            Text(value, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    DetailRow("File name", infoPicture.name)
+                    DetailRow("Folder", infoPicture.folder)
+                    DetailRow("File size", formatSize(infoPicture.size))
+                    DetailRow("Resolution", if (infoPicture.width > 0 && infoPicture.height > 0) "${infoPicture.width} × ${infoPicture.height}" else "Not available")
+                    DetailRow("Format", infoPicture.mimeType.substringAfter("/", infoPicture.mimeType).uppercase().ifBlank { "Not available" })
+                    DetailRow("Date added", dateText)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPictureInfo = false }) { Text("Close") } }
+        )
+    }
+
     if (showSpeedDialog) AlertDialog(onDismissRequest = { showSpeedDialog = false }, title = { Text("Playback speed") },
         text = { Column { listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
             Row(Modifier.fillMaxWidth().clickable { currentSpeed = speed; controller?.setPlaybackSpeed(speed); showSpeedDialog = false }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
