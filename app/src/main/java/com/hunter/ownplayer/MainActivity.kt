@@ -867,8 +867,18 @@ private fun OwnPlayerScreen(
                     Text(picture.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Text("${pictureIndex + 1}/${pictures.size}", color = Muted, modifier = Modifier.padding(end = 14.dp))
                 }
-                AndroidView(factory = { ctx -> android.widget.ImageView(ctx).apply { scaleType = android.widget.ImageView.ScaleType.FIT_CENTER } },
-                    update = { it.setImageURI(picture.uri) }, modifier = Modifier.weight(1f).fillMaxWidth())
+                AndroidView(factory = { ctx ->
+                    ZoomableImageView(ctx) { direction ->
+                        val target = (pictureIndex + direction).coerceIn(0, pictures.lastIndex)
+                        if (target != pictureIndex) selectedPicture = pictures[target]
+                    }
+                }, update = { view ->
+                    if (view.tag != picture.uri.toString()) {
+                        view.setImageURI(picture.uri)
+                        view.tag = picture.uri.toString()
+                        view.post { view.resetZoom() }
+                    }
+                }, modifier = Modifier.weight(1f).fillMaxWidth())
                 Row(Modifier.fillMaxWidth().background(Bg).padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { if (pictureIndex > 0) selectedPicture = pictures[pictureIndex - 1] }, enabled = pictureIndex > 0) { Icon(Icons.Default.ChevronLeft, null); Text("Previous") }
                     TextButton(onClick = { if (pictureIndex < pictures.lastIndex) selectedPicture = pictures[pictureIndex + 1] }, enabled = pictureIndex < pictures.lastIndex) { Text("Next"); Icon(Icons.Default.ChevronRight, null) }
@@ -897,6 +907,109 @@ private fun OwnPlayerScreen(
                     }
                 }
             } }, confirmButton = { TextButton(onClick = onHideTracks) { Text("Done") } })
+    }
+}
+
+
+/**
+ * Full-screen gallery image surface with bounded pinch zoom, panning, and
+ * horizontal fling navigation. The image is fitted before zooming.
+ */
+private class ZoomableImageView(
+    context: Context,
+    private val onSwipe: (Int) -> Unit
+) : android.widget.ImageView(context) {
+    private val transform = android.graphics.Matrix()
+    private var currentScale = 1f
+    private var lastX = 0f
+    private var lastY = 0f
+
+    private val scaleDetector = ScaleGestureDetector(context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val next = (currentScale * detector.scaleFactor).coerceIn(1f, 5f)
+                val factor = next / currentScale
+                transform.postScale(factor, factor, detector.focusX, detector.focusY)
+                currentScale = next
+                imageMatrix = transform
+                return true
+            }
+        })
+
+    private val gestureDetector = android.view.GestureDetector(context,
+        object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+            override fun onFling(
+                e1: MotionEvent?,
+                e2: MotionEvent,
+                velocityX: Float,
+                velocityY: Float
+            ): Boolean {
+                val start = e1 ?: return false
+                val dx = e2.x - start.x
+                if (currentScale <= 1.05f && kotlin.math.abs(dx) > 100f &&
+                    kotlin.math.abs(velocityX) > 700f &&
+                    kotlin.math.abs(dx) > kotlin.math.abs(e2.y - start.y) * 1.2f
+                ) {
+                    onSwipe(if (dx < 0f) 1 else -1)
+                    return true
+                }
+                return false
+            }
+        })
+
+    init {
+        scaleType = ScaleType.MATRIX
+        isClickable = true
+        isFocusable = true
+        setBackgroundColor(android.graphics.Color.BLACK)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        resetZoom()
+    }
+
+    fun resetZoom() {
+        val image = drawable ?: return
+        if (width <= 0 || height <= 0 || image.intrinsicWidth <= 0 || image.intrinsicHeight <= 0) return
+        val fit = minOf(
+            width.toFloat() / image.intrinsicWidth.toFloat(),
+            height.toFloat() / image.intrinsicHeight.toFloat()
+        )
+        val dx = (width - image.intrinsicWidth * fit) / 2f
+        val dy = (height - image.intrinsicHeight * fit) / 2f
+        transform.reset()
+        transform.setScale(fit, fit)
+        transform.postTranslate(dx, dy)
+        currentScale = 1f
+        imageMatrix = transform
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        scaleDetector.onTouchEvent(event)
+        gestureDetector.onTouchEvent(event)
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                lastX = event.x
+                lastY = event.y
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (currentScale > 1.01f && !scaleDetector.isInProgress) {
+                    transform.postTranslate(event.x - lastX, event.y - lastY)
+                    imageMatrix = transform
+                }
+                lastX = event.x
+                lastY = event.y
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> performClick()
+        }
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
     }
 }
 
