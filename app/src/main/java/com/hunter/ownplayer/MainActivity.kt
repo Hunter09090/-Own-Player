@@ -47,6 +47,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -354,6 +357,10 @@ private fun OwnPlayerScreen(
     var vaultItems by remember { mutableStateOf(emptyList<SecureVault.Entry>()) }
     var exportVaultId by remember { mutableStateOf<String?>(null) }
     val vault = remember { SecureVault(context) }
+    var showVaultPinDialog by remember { mutableStateOf(false) }
+    var vaultPin by remember { mutableStateOf("") }
+    var vaultPinError by remember { mutableStateOf("") }
+    var vaultPinSetup by remember { mutableStateOf(false) }
     val importVaultLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { try { vault.importFile(context, uri); vaultItems = vault.entries() } catch (e: Exception) { android.widget.Toast.makeText(context, "Import failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
     }
@@ -637,9 +644,52 @@ private fun OwnPlayerScreen(
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Sleep timer", color = Accent)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf(15, 30, 45, 60).forEach { m -> OutlinedButton(onClick = { onSleep(m); showTools = false }) { Text("${m}m") } } }
-            OutlinedButton(onClick = { vaultItems = vault.entries(); showVault = true; showTools = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("Private Vault") }
+            OutlinedButton(onClick = { vaultPin = ""; vaultPinError = ""; vaultPinSetup = !vault.hasPin(); showVaultPinDialog = true; showTools = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("Private Vault") }
             Text("Background playback • Resume position • Offline library", color = Muted, fontSize = 12.sp)
         } }, confirmButton = { TextButton(onClick = { onSleep(0); showTools = false }) { Text("Cancel timer") } })
+
+    if (showVaultPinDialog) AlertDialog(
+        onDismissRequest = { showVaultPinDialog = false; vaultPin = ""; vaultPinError = "" },
+        title = { Text(if (vaultPinSetup) "Set Vault PIN" else "Unlock Private Vault") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (vaultPinSetup) "Create a 6–12 digit PIN. You will need it every time you open the Vault." else "Enter your 6–12 digit PIN to decrypt and manage private files.", color = Muted, fontSize = 12.sp)
+                OutlinedTextField(
+                    value = vaultPin,
+                    onValueChange = { value -> if (value.length <= 12 && value.all { it.isDigit() }) { vaultPin = value; vaultPinError = "" } },
+                    label = { Text("Vault PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (vaultPinError.isNotBlank()) Text(vaultPinError, color = Color(0xFFFF7777), fontSize = 12.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (vaultPinSetup) {
+                    if (vaultPin.length < 6) vaultPinError = "PIN must contain at least 6 digits."
+                    else try {
+                        vault.setPin(vaultPin)
+                        vaultItems = vault.entries()
+                        showVaultPinDialog = false
+                        showVault = true
+                        vaultPin = ""
+                    } catch (e: Exception) { vaultPinError = e.message ?: "Could not save PIN." }
+                } else if (vault.verifyPin(vaultPin)) {
+                    vaultItems = vault.entries()
+                    showVaultPinDialog = false
+                    showVault = true
+                    vaultPin = ""
+                } else {
+                    vaultPinError = "Incorrect PIN. Please try again."
+                    vaultPin = ""
+                }
+            }) { Text(if (vaultPinSetup) "Create PIN" else "Unlock") }
+        },
+        dismissButton = { TextButton(onClick = { showVaultPinDialog = false; vaultPin = ""; vaultPinError = "" }) { Text("Cancel") } }
+    )
 
     if (showVault) AlertDialog(
         onDismissRequest = { showVault = false },
