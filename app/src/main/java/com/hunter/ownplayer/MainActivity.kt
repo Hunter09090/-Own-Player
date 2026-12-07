@@ -366,6 +366,18 @@ private fun OwnPlayerScreen(
     var selectedPictureFolder by remember { mutableStateOf("All photos") }
     var pictureSelectionMode by remember { mutableStateOf(false) }
     var selectedPictureIds by remember { mutableStateOf(setOf<Long>()) }
+    val deletePicturesLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            selectedPictureIds = emptySet()
+            pictureSelectionMode = false
+            onRefresh()
+            android.widget.Toast.makeText(context, "Selected photos deleted", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            android.widget.Toast.makeText(context, "Deletion cancelled", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     var pictureSlideshow by remember { mutableStateOf(false) }
     var showPictureInfo by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
@@ -655,6 +667,23 @@ private fun OwnPlayerScreen(
                         selectedPictureIds = emptySet()
                         pictureSelectionMode = false
                     }) { Icon(Icons.Default.Share, null); Spacer(Modifier.width(4.dp)); Text("Share") }
+                    TextButton(onClick = {
+                        val chosen = pictures.filter { selectedPictureIds.contains(it.id) }
+                        if (chosen.isNotEmpty()) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                try {
+                                    val request = MediaStore.createDeleteRequest(context.contentResolver, chosen.map { it.uri })
+                                    deletePicturesLauncher.launch(
+                                        androidx.activity.result.IntentSenderRequest.Builder(request.intentSender).build()
+                                    )
+                                } catch (e: Exception) {
+                                    android.widget.Toast.makeText(context, "Could not request photo deletion: " + e.message, android.widget.Toast.LENGTH_LONG).show()
+                                }
+                            } else {
+                                android.widget.Toast.makeText(context, "Photo deletion requires Android 11 or later. Use your Gallery app on this Android version.", android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }) { Icon(Icons.Default.Delete, null); Spacer(Modifier.width(4.dp)); Text("Delete") }
                 }
                 TextButton(onClick = {
                     pictureSelectionMode = !pictureSelectionMode
