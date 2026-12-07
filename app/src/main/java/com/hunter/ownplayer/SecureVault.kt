@@ -24,6 +24,43 @@ class SecureVault(context: Context) {
 
     data class Entry(val id: String, val bytes: Long)
 
+    private val preferences = app.getSharedPreferences("own_player_vault_security", Context.MODE_PRIVATE)
+
+    fun hasPin(): Boolean = preferences.contains("pin_hash") && preferences.contains("pin_salt")
+
+    fun setPin(pin: String) {
+        require(pin.matches(Regex("[0-9]{6,12}"))) { "PIN must be 6 to 12 digits" }
+        val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        val hash = derivePinHash(pin, salt)
+        preferences.edit()
+            .putString("pin_salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
+            .putString("pin_hash", android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP))
+            .apply()
+    }
+
+    fun verifyPin(pin: String): Boolean {
+        val saltText = preferences.getString("pin_salt", null) ?: return false
+        val hashText = preferences.getString("pin_hash", null) ?: return false
+        return try {
+            val salt = android.util.Base64.decode(saltText, android.util.Base64.NO_WRAP)
+            val expected = android.util.Base64.decode(hashText, android.util.Base64.NO_WRAP)
+            val actual = derivePinHash(pin, salt)
+            java.security.MessageDigest.isEqual(expected, actual)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun derivePinHash(pin: String, salt: ByteArray): ByteArray {
+        val spec = javax.crypto.spec.PBEKeySpec(pin.toCharArray(), salt, 120_000, 256)
+        return try {
+            javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
     private fun key(): java.security.Key {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         store.getKey(alias, null)?.let { return it }
