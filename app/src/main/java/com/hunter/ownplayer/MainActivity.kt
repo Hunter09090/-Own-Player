@@ -23,7 +23,12 @@ import android.widget.Toast
 import android.util.Rational
 import android.content.res.Configuration
 import android.content.pm.ActivityInfo
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -70,7 +75,7 @@ private val Panel2 = Color(0xFF1B2638)
 private val Accent = Color(0xFFB8F36B)
 private val Muted = Color(0xFF91A0B5)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private var songs by mutableStateOf<List<Song>>(emptyList())
     private var videos by mutableStateOf<List<VideoFile>>(emptyList())
     private var pictures by mutableStateOf<List<PictureFile>>(emptyList())
@@ -361,6 +366,19 @@ private fun OwnPlayerScreen(
     var vaultPin by remember { mutableStateOf("") }
     var vaultPinError by remember { mutableStateOf("") }
     var vaultPinSetup by remember { mutableStateOf(false) }
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                showVault = false
+                showVaultPinDialog = false
+                vaultPin = ""
+                vaultPinError = ""
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
     val importVaultLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { try { vault.importFile(context, uri); vaultItems = vault.entries() } catch (e: Exception) { android.widget.Toast.makeText(context, "Import failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
     }
@@ -663,6 +681,44 @@ private fun OwnPlayerScreen(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (!vaultPinSetup && BiometricManager.from(context).canAuthenticate(
+                        BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    ) == BiometricManager.BIOMETRIC_SUCCESS
+                ) {
+                    OutlinedButton(onClick = {
+                        val activity = context as? FragmentActivity
+                        if (activity == null) {
+                            vaultPinError = "Biometric unlock is unavailable."
+                        } else {
+                            val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(context),
+                                object : BiometricPrompt.AuthenticationCallback() {
+                                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                                        super.onAuthenticationSucceeded(result)
+                                        vaultItems = vault.entries()
+                                        showVaultPinDialog = false
+                                        showVault = true
+                                        vaultPin = ""
+                                        vaultPinError = ""
+                                    }
+                                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                                        super.onAuthenticationError(errorCode, errString)
+                                        vaultPinError = errString.toString()
+                                    }
+                                })
+                            val info = BiometricPrompt.PromptInfo.Builder()
+                                .setTitle("Unlock Private Vault")
+                                .setSubtitle("Use fingerprint, face, or device credential")
+                                .setAllowedAuthenticators(
+                                    BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                                ).build()
+                            prompt.authenticate(info)
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Default.Fingerprint, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Unlock with biometrics")
+                    }
+                }
                 if (vaultPinError.isNotBlank()) Text(vaultPinError, color = Color(0xFFFF7777), fontSize = 12.sp)
             }
         },
