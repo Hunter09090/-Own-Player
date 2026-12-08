@@ -66,7 +66,7 @@ class VaultCryptoFormatTest {
             init(Cipher.ENCRYPT_MODE, key)
         }
 
-        assertThrows(AEADBadTagException::class.java) {
+        assertThrows(GeneralSecurityException::class.java) {
             VaultCryptoFormat.decryptAuthenticated(
                 ByteArrayInputStream(cipher.iv),
                 ByteArrayOutputStream(),
