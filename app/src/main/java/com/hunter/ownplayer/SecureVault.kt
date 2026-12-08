@@ -19,7 +19,12 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class SecureVault(context: Context) {
     private val app = context.applicationContext
-    private val directory = File(app.filesDir, "private_vault").apply { mkdirs() }
+    private val directory = File(app.filesDir, "private_vault").apply {
+        if (!exists() && !mkdirs()) {
+            throw IllegalStateException("Cannot create Private Vault storage")
+        }
+        check(isDirectory) { "Private Vault storage path is not a directory" }
+    }
     private val alias = "own_player_private_vault_v1"
 
     data class Entry(val id: String, val bytes: Long)
@@ -116,9 +121,11 @@ class SecureVault(context: Context) {
     fun importFile(context: Context, source: Uri): String {
         val id = UUID.randomUUID().toString()
         val target = File(directory, "$id.vault")
+        // Write to a temporary file first so an interrupted import is never listed as a vault entry.
+        val temporary = File.createTempFile("import-", ".tmp", directory)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
         try {
-            FileOutputStream(target).use { output ->
+            FileOutputStream(temporary).use { output ->
                 output.write(cipher.iv)
                 javax.crypto.CipherOutputStream(output, cipher).use { encrypted ->
                     val input = context.contentResolver.openInputStream(source)
@@ -126,36 +133,58 @@ class SecureVault(context: Context) {
                     input.use { it.copyTo(encrypted) }
                 }
             }
+            check(temporary.renameTo(target)) { "Cannot finalize encrypted vault item" }
             return id
         } catch (error: Exception) {
             // Never leave a partial ciphertext file that looks like a valid vault item.
+            temporary.delete()
             target.delete()
             throw error
         }
     }
 
-    fun entries(): List<Entry> = directory.listFiles { f -> f.isFile && f.extension == "vault" }
-        ?.map { Entry(it.nameWithoutExtension, it.length()) }?.sortedByDescending { it.id } ?: emptyList()
+    fun entries(): List<Entry> = directory.listFiles { file ->
+        file.isFile && file.extension == "vault" && VaultFileId.isValid(file.nameWithoutExtension)
+    }?.map { Entry(it.nameWithoutExtension, it.length()) }?.sortedByDescending { it.id } ?: emptyList()
 
+    /**
+     * Authenticate the complete AES-GCM payload into app-private temporary storage
+     * before opening the user-selected destination. Corrupt ciphertext therefore
+     * cannot overwrite/create a destination with unauthenticated plaintext.
+     */
     fun export(context: Context, id: String, destination: Uri) {
+        require(VaultFileId.isValid(id)) { "Invalid vault item identifier" }
         val source = File(directory, "$id.vault")
         require(source.isFile) { "Vault item not found" }
-        FileInputStream(source).use { input ->
-            val iv = ByteArray(12)
-            var offset = 0
-            while (offset < iv.size) {
-                val count = input.read(iv, offset, iv.size - offset)
-                require(count > 0) { "Invalid vault file" }
-                offset += count
+        val plaintext = File.createTempFile("vault-export-", ".tmp", app.cacheDir)
+        try {
+            FileInputStream(source).use { input ->
+                val iv = ByteArray(12)
+                var offset = 0
+                while (offset < iv.size) {
+                    val count = input.read(iv, offset, iv.size - offset)
+                    require(count > 0) { "Invalid vault file" }
+                    offset += count
+                }
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
+                    init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+                }
+                javax.crypto.CipherInputStream(input, cipher).use { decrypted ->
+                    FileOutputStream(plaintext).use { output -> decrypted.copyTo(output) }
+                }
             }
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-                init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-            }
-            val decrypted = javax.crypto.CipherInputStream(input, cipher)
-            context.contentResolver.openOutputStream(destination)?.use { output -> decrypted.copyTo(output) }
-                ?: throw IllegalArgumentException("Cannot write destination")
+
+            context.contentResolver.openOutputStream(destination)?.use { output ->
+                FileInputStream(plaintext).use { it.copyTo(output) }
+            } ?: throw IllegalArgumentException("Cannot write destination")
+        } finally {
+            // Best-effort cleanup only; flash storage cannot guarantee secure erasure.
+            plaintext.delete()
         }
     }
 
-    fun delete(id: String): Boolean = File(directory, "$id.vault").delete()
+    fun delete(id: String): Boolean {
+        require(VaultFileId.isValid(id)) { "Invalid vault item identifier" }
+        return File(directory, "$id.vault").delete()
+    }
 }
