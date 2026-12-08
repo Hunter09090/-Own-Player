@@ -900,7 +900,12 @@ private fun OwnPlayerScreen(
                     showVault = true
                     vaultPin = ""
                 } else {
-                    vaultPinError = "Incorrect PIN. Please try again."
+                    val lockoutSeconds = vault.remainingPinLockoutSeconds()
+                    vaultPinError = if (lockoutSeconds > 0L) {
+                        "Too many incorrect attempts. Try again in $lockoutSeconds seconds."
+                    } else {
+                        "Incorrect PIN. Please try again."
+                    }
                     vaultPin = ""
                 }
             }) { Text(if (vaultPinSetup) "Create PIN" else "Unlock") }
