@@ -9,6 +9,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.KeyStore
 import java.util.UUID
+import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 
 /**
