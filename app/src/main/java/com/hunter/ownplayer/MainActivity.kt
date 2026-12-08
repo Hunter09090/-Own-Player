@@ -153,12 +153,22 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun scanLibrary() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED) loadSongs()
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) loadVideos()
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED) loadPictures()
-        } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
-            loadSongs(); loadVideos(); loadPictures()
+        // Media providers and permission state can differ between Android builds.
+        // A scan failure must not terminate the launcher activity.
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED) loadSongs()
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) loadVideos()
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED) loadPictures()
+            } else if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                loadSongs(); loadVideos(); loadPictures()
+            }
+        } catch (error: SecurityException) {
+            android.util.Log.w("OwnPlayer", "Media scan permission was unavailable", error)
+            Toast.makeText(this, "Media access was not granted. You can allow it in app settings.", Toast.LENGTH_LONG).show()
+        } catch (error: Exception) {
+            android.util.Log.e("OwnPlayer", "Media library scan failed", error)
+            Toast.makeText(this, "Could not scan media on this device.", Toast.LENGTH_LONG).show()
         }
     }
 
