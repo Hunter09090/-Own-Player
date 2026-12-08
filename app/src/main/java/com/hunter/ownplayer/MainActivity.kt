@@ -80,6 +80,7 @@ class MainActivity : FragmentActivity() {
     private var videos by mutableStateOf<List<VideoFile>>(emptyList())
     private var pictures by mutableStateOf<List<PictureFile>>(emptyList())
     private var controller by mutableStateOf<MediaController?>(null)
+    private var controllerConnecting = false
     private var currentTitle by mutableStateOf("Choose a song")
     private var playing by mutableStateOf(false)
     private var selectedVideo by mutableStateOf<VideoFile?>(null)
@@ -108,16 +109,6 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         libraryStore = PlayerLibraryStore(this)
         refreshLibraryState()
-        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
-        val future = MediaController.Builder(this, token).buildAsync()
-        future.addListener({
-            try {
-                controller = future.get()
-            } catch (error: Exception) {
-                android.util.Log.e("OwnPlayer", "Media service connection failed", error)
-                Toast.makeText(this, "Player service could not start. Music playback may be unavailable.", Toast.LENGTH_LONG).show()
-            }
-        }, ContextCompat.getMainExecutor(this))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Panel, primary = Accent, onBackground = Color.White, onSurface = Color.White)) {
                 OwnPlayerScreen(
@@ -236,17 +227,37 @@ class MainActivity : FragmentActivity() {
         pictures = list
     }
 
+    private fun ensureController(onReady: (MediaController) -> Unit) {
+        controller?.let { onReady(it); return }
+        if (controllerConnecting) return
+        controllerConnecting = true
+        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        val future = MediaController.Builder(this, token).buildAsync()
+        future.addListener({
+            controllerConnecting = false
+            try {
+                val connected = future.get()
+                controller = connected
+                onReady(connected)
+            } catch (error: Exception) {
+                android.util.Log.e("OwnPlayer", "Media service connection failed", error)
+                Toast.makeText(this, "Player service could not start. Please try again.", Toast.LENGTH_LONG).show()
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
     private fun playSong(song: Song) {
-        val c = controller ?: return
+        ensureController { c ->
         libraryStore.addRecent(song.uri.toString()); refreshLibraryState()
         c.shuffleModeEnabled = shuffleEnabled; c.repeatMode = repeatMode
         c.setMediaItems(songs.map { MediaItem.fromUri(it.uri) }, songs.indexOf(song), libraryStore.lastPosition(song.uri.toString()))
         c.prepare(); c.play()
         currentTitle = song.title; playing = true; selectedVideo = null
+        }
     }
 
     private fun playVideo(video: VideoFile) {
-        val c = controller ?: return
+        ensureController { c ->
         libraryStore.addRecent(video.uri.toString()); refreshLibraryState()
         val prefs = getSharedPreferences("own_player_video_settings", Context.MODE_PRIVATE)
         val resumeEnabled = prefs.getBoolean("resume_playback", true)
@@ -270,6 +281,7 @@ class MainActivity : FragmentActivity() {
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
         screenLocked = false; zoomed = false
+        }
     }
 
     private fun playUri(uri: String) {
