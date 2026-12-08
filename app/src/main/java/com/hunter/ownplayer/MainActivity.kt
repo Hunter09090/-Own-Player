@@ -108,10 +108,16 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         libraryStore = PlayerLibraryStore(this)
         refreshLibraryState()
-        requestMediaPermissions()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
-        future.addListener({ controller = future.get() }, ContextCompat.getMainExecutor(this))
+        future.addListener({
+            try {
+                controller = future.get()
+            } catch (error: Exception) {
+                android.util.Log.e("OwnPlayer", "Media service connection failed", error)
+                Toast.makeText(this, "Player service could not start. Music playback may be unavailable.", Toast.LENGTH_LONG).show()
+            }
+        }, ContextCompat.getMainExecutor(this))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(background = Bg, surface = Panel, primary = Accent, onBackground = Color.White, onSurface = Color.White)) {
                 OwnPlayerScreen(
@@ -127,6 +133,8 @@ class MainActivity : FragmentActivity() {
                 )
             }
         }
+        // Start permission UI only after the activity content has been installed.
+        window.decorView.post { if (!isFinishing && !isDestroyed) requestMediaPermissions() }
     }
 
     private fun applyVideoOrientation(value: String) {
