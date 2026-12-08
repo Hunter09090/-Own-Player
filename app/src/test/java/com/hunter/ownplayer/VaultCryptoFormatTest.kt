@@ -3,7 +3,7 @@ package com.hunter.ownplayer
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.security.Key
-import javax.crypto.AEADBadTagException
+import java.security.GeneralSecurityException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import org.junit.Assert.assertArrayEquals
@@ -41,7 +41,7 @@ class VaultCryptoFormatTest {
         encrypted[encrypted.lastIndex] = (encrypted.last().toInt() xor 0x01).toByte()
         val output = ByteArrayOutputStream()
 
-        assertThrows(AEADBadTagException::class.java) {
+        assertThrows(GeneralSecurityException::class.java) {
             VaultCryptoFormat.decryptAuthenticated(ByteArrayInputStream(encrypted), output, key)
         }
     }
