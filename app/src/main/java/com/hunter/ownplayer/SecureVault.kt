@@ -25,6 +25,25 @@ class SecureVault(context: Context) {
     data class Entry(val id: String, val bytes: Long)
 
     private val preferences = app.getSharedPreferences("own_player_vault_security", Context.MODE_PRIVATE)
+    private val pinAttemptPolicy = VaultPinAttemptPolicy()
+
+    private fun pinAttemptState(): VaultPinAttemptState = VaultPinAttemptState(
+        failedAttempts = preferences.getInt("pin_failed_attempts", 0).coerceAtLeast(0),
+        lockedUntilEpochMs = preferences.getLong("pin_locked_until", 0L).coerceAtLeast(0L)
+    )
+
+    private fun savePinAttemptState(state: VaultPinAttemptState) {
+        preferences.edit()
+            .putInt("pin_failed_attempts", state.failedAttempts)
+            .putLong("pin_locked_until", state.lockedUntilEpochMs)
+            .apply()
+    }
+
+    /** Remaining lockout time, rounded up to whole seconds for user-facing feedback. */
+    fun remainingPinLockoutSeconds(nowEpochMs: Long = System.currentTimeMillis()): Long {
+        val remaining = pinAttemptPolicy.remainingLockoutMs(pinAttemptState(), nowEpochMs)
+        return (remaining + 999L) / 1_000L
+    }
 
     fun hasPin(): Boolean = preferences.contains("pin_hash") && preferences.contains("pin_salt")
 
@@ -35,13 +54,24 @@ class SecureVault(context: Context) {
         preferences.edit()
             .putString("pin_salt", android.util.Base64.encodeToString(salt, android.util.Base64.NO_WRAP))
             .putString("pin_hash", android.util.Base64.encodeToString(hash, android.util.Base64.NO_WRAP))
+            .remove("pin_failed_attempts")
+            .remove("pin_locked_until")
             .apply()
     }
 
+    /**
+     * Allows five consecutive failed attempts, then enforces a persisted
+     * 30-second lockout. A successful PIN entry resets the failure state.
+     */
+    @Synchronized
     fun verifyPin(pin: String): Boolean {
+        val now = System.currentTimeMillis()
+        val state = pinAttemptState()
+        if (pinAttemptPolicy.remainingLockoutMs(state, now) > 0L) return false
+
         val saltText = preferences.getString("pin_salt", null) ?: return false
         val hashText = preferences.getString("pin_hash", null) ?: return false
-        return try {
+        val matches = try {
             val salt = android.util.Base64.decode(saltText, android.util.Base64.NO_WRAP)
             val expected = android.util.Base64.decode(hashText, android.util.Base64.NO_WRAP)
             val actual = derivePinHash(pin, salt)
@@ -49,6 +79,13 @@ class SecureVault(context: Context) {
         } catch (_: Exception) {
             false
         }
+
+        if (matches) {
+            savePinAttemptState(pinAttemptPolicy.reset())
+        } else {
+            savePinAttemptState(pinAttemptPolicy.recordFailure(state, now))
+        }
+        return matches
     }
 
     private fun derivePinHash(pin: String, salt: ByteArray): ByteArray {
