@@ -418,7 +418,7 @@ private fun OwnPlayerScreen(
     var showVault by remember { mutableStateOf(false) }
     var vaultItems by remember { mutableStateOf(emptyList<SecureVault.Entry>()) }
     var exportVaultId by remember { mutableStateOf<String?>(null) }
-    val vault = remember { SecureVault(context) }
+    val vault = remember(context) { lazy(LazyThreadSafetyMode.NONE) { SecureVault(context.applicationContext) } }
     var showVaultPinDialog by remember { mutableStateOf(false) }
     var vaultPin by remember { mutableStateOf("") }
     var vaultPinError by remember { mutableStateOf("") }
@@ -437,11 +437,11 @@ private fun OwnPlayerScreen(
         onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
     }
     val importVaultLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { try { vault.importFile(context, uri); vaultItems = vault.entries() } catch (e: Exception) { android.widget.Toast.makeText(context, "Import failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
+        if (uri != null) { try { vault.value.importFile(context, uri); vaultItems = vault.value.entries() } catch (e: Exception) { android.widget.Toast.makeText(context, "Import failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
     }
     val exportVaultLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val id = exportVaultId; exportVaultId = null
-        if (uri != null && id != null) { try { vault.export(context, id, uri); android.widget.Toast.makeText(context, "File exported", android.widget.Toast.LENGTH_SHORT).show() } catch (e: Exception) { android.widget.Toast.makeText(context, "Export failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
+        if (uri != null && id != null) { try { vault.value.export(context, id, uri); android.widget.Toast.makeText(context, "File exported", android.widget.Toast.LENGTH_SHORT).show() } catch (e: Exception) { android.widget.Toast.makeText(context, "Export failed: ${e.message}", android.widget.Toast.LENGTH_LONG).show() } }
     }
     val settingsPrefs = remember { context.getSharedPreferences("own_player_video_settings", Context.MODE_PRIVATE) }
     var orientation by remember { mutableStateOf(settingsPrefs.getString("orientation", "Auto by video") ?: "Auto by video") }
@@ -823,7 +823,7 @@ private fun OwnPlayerScreen(
         text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Sleep timer", color = Accent)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf(15, 30, 45, 60).forEach { m -> OutlinedButton(onClick = { onSleep(m); showTools = false }) { Text("${m}m") } } }
-            OutlinedButton(onClick = { vaultPin = ""; vaultPinError = ""; vaultPinSetup = !vault.hasPin(); showVaultPinDialog = true; showTools = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("Private Vault") }
+            OutlinedButton(onClick = { vaultPin = ""; vaultPinError = ""; vaultPinSetup = !vault.value.hasPin(); showVaultPinDialog = true; showTools = false }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Lock, null); Spacer(Modifier.width(8.dp)); Text("Private Vault") }
             Text("Background playback • Resume position • Offline library", color = Muted, fontSize = 12.sp)
         } }, confirmButton = { TextButton(onClick = { onSleep(0); showTools = false }) { Text("Cancel timer") } })
 
@@ -855,7 +855,7 @@ private fun OwnPlayerScreen(
                                 object : BiometricPrompt.AuthenticationCallback() {
                                     override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                                         super.onAuthenticationSucceeded(result)
-                                        vaultItems = vault.entries()
+                                        vaultItems = vault.value.entries()
                                         showVaultPinDialog = false
                                         showVault = true
                                         vaultPin = ""
@@ -888,19 +888,19 @@ private fun OwnPlayerScreen(
                 if (vaultPinSetup) {
                     if (vaultPin.length < 6) vaultPinError = "PIN must contain at least 6 digits."
                     else try {
-                        vault.setPin(vaultPin)
-                        vaultItems = vault.entries()
+                        vault.value.setPin(vaultPin)
+                        vaultItems = vault.value.entries()
                         showVaultPinDialog = false
                         showVault = true
                         vaultPin = ""
                     } catch (e: Exception) { vaultPinError = e.message ?: "Could not save PIN." }
-                } else if (vault.verifyPin(vaultPin)) {
-                    vaultItems = vault.entries()
+                } else if (vault.value.verifyPin(vaultPin)) {
+                    vaultItems = vault.value.entries()
                     showVaultPinDialog = false
                     showVault = true
                     vaultPin = ""
                 } else {
-                    val lockoutSeconds = vault.remainingPinLockoutSeconds()
+                    val lockoutSeconds = vault.value.remainingPinLockoutSeconds()
                     vaultPinError = if (lockoutSeconds > 0L) {
                         "Too many incorrect attempts. Try again in $lockoutSeconds seconds."
                     } else {
@@ -931,7 +931,7 @@ private fun OwnPlayerScreen(
                             Text("${formatSize(entry.bytes)} • ${entry.id.take(8)}", color = Muted, fontSize = 10.sp)
                         }
                         IconButton(onClick = { exportVaultId = entry.id; exportVaultLauncher.launch("vault-file") }) { Icon(Icons.Default.FileDownload, "Decrypt and export", tint = Accent) }
-                        IconButton(onClick = { vault.delete(entry.id); vaultItems = vault.entries() }) { Icon(Icons.Default.Delete, "Delete", tint = Color(0xFFFF7777)) }
+                        IconButton(onClick = { vault.value.delete(entry.id); vaultItems = vault.value.entries() }) { Icon(Icons.Default.Delete, "Delete", tint = Color(0xFFFF7777)) }
                     }
                 }
             }
