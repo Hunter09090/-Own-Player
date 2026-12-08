@@ -90,7 +90,7 @@ A feature is done only when its UI, behavior, permission model, lifecycle, error
 
 ## Current known limitations
 - The main screen is concentrated in MainActivity.kt; modularization is needed before the app grows further.
-- Pictures are currently listed but do not yet have a full gallery viewer.
+- Full-screen picture viewer, folder filtering, slideshow, sharing, favorites, and metadata are implemented; picture rename/delete remain outstanding.
 - Files is not yet a dedicated file manager.
 - Vault has AES-GCM encryption, PIN/biometric gating, persisted attempt throttling, and authenticated export; recovery-key backup is not implemented.
 - Vault stream integration tests and physical-device verification remain outstanding.
