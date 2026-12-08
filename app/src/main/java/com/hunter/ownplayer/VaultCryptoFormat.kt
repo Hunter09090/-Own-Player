@@ -43,6 +43,12 @@ internal object VaultCryptoFormat {
         }
 
         // Throws AEADBadTagException if any ciphertext or authentication tag is invalid.
-        cipher.doFinal().takeIf { it.isNotEmpty() }?.let(output::write)
+        val finalBytes = try {
+            cipher.doFinal()
+        } catch (error: java.security.ProviderException) {
+            // Some JCE providers report a truncated GCM tag as ProviderException.
+            throw java.security.GeneralSecurityException("Invalid or truncated vault ciphertext", error)
+        }
+        finalBytes.takeIf { it.isNotEmpty() }?.let(output::write)
     }
 }
