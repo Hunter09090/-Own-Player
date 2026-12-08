@@ -19,7 +19,8 @@
 - [x] Document architecture and release gates.
 - [x] Disable incompatible automatic cloud backup for Keystore-bound Vault data.
 - [x] Harden Vault import/export against partial files and failed streams.
-- [ ] Add automated tests for metadata storage, media sorting, and end-to-end Vault stream handling.
+- [ ] Add automated tests for metadata storage and media sorting.
+- [x] Add JVM tests for valid, truncated, and tampered AES-GCM Vault streams.
 - [x] Add unit tests for PIN throttling policy and Vault item ID validation.
 - [ ] Split the large activity/composable into feature-focused components.
 
@@ -60,6 +61,7 @@
 - [x] Biometric unlock with device credential fallback (physical-device verification pending).
 - [ ] Original filename/type metadata stored safely inside encrypted content.
 - [x] Temporary-file import finalization and authenticated AES-GCM export before destination write.
+- [x] Extract and test the Vault AES-GCM stream format and authentication failure behavior.
 - [ ] Explain flash-storage secure-deletion limitations in the UI/documentation.
 - [ ] Encrypted backup/restore with explicit recovery-key strategy.
 - [ ] Clear warning: uninstall/data clear or loss of Keystore key can make Vault data unrecoverable.
@@ -93,5 +95,5 @@ A feature is done only when its UI, behavior, permission model, lifecycle, error
 - Full-screen picture viewer, folder filtering, slideshow, sharing, favorites, and metadata are implemented; picture rename/delete remain outstanding.
 - Files is not yet a dedicated file manager.
 - Vault has AES-GCM encryption, PIN/biometric gating, persisted attempt throttling, and authenticated export; recovery-key backup is not implemented.
-- Vault stream integration tests and physical-device verification remain outstanding.
+- Vault AES-GCM stream-format unit tests are implemented; Android Keystore/device-level integration tests and physical-device verification remain outstanding.
 - Equalizer availability and PiP behavior depend on Android/device support.
