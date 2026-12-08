@@ -1,8 +1,8 @@
 name: Android APK
-# Own Player major release build
+# Build the known-good baseline and validate unit tests.
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "rebuild/perfect-apk-baseline" ]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,12 +18,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
+      - name: Run unit tests and build debug APK
+        run: gradle --no-daemon testDebugUnitTest assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: Own-Player-debug
+          name: Own-Player-debug-baseline
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
-# Build validation trigger
