@@ -350,6 +350,7 @@ private fun OwnPlayerScreen(
     onPlayUri: (String) -> Unit, onLock: () -> Unit, onZoom: () -> Unit, onShowTracks: () -> Unit, onHideTracks: () -> Unit,
     onSelectTrack: (Int, Int) -> Unit, onOrientation: (String) -> Unit
 ) {
+    val context = LocalContext.current
     var tab by remember { mutableStateOf("Music") }
     var videoGrid by remember { mutableStateOf(false) }
     var videoSort by remember { mutableStateOf("Recent") }
@@ -383,7 +384,6 @@ private fun OwnPlayerScreen(
     var showSpeedDialog by remember { mutableStateOf(false) }
     var currentSpeed by remember { mutableFloatStateOf(1f) }
     var lastOpenedFile by remember { mutableStateOf<String?>(null) }
-    val context = LocalContext.current
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
