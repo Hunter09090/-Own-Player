@@ -3,7 +3,7 @@
 **Product goal:** Ultimate Edition  
 **Priority model:** Balanced (playback, library, privacy, usability, and performance advance together)  
 **Platform:** Android, Kotlin, Jetpack Compose, AndroidX Media3  
-**Baseline audited:** 2026-12-06
+**Baseline audited:** 2026-12-08
 
 ## Product principles
 - Offline-first; local media remains on the device unless the user explicitly exports or streams it.
@@ -19,15 +19,19 @@
 - [x] Document architecture and release gates.
 - [x] Disable incompatible automatic cloud backup for Keystore-bound Vault data.
 - [x] Harden Vault import/export against partial files and failed streams.
-- [ ] Add automated tests for metadata storage, media sorting, and Vault stream handling.
+- [ ] Add automated tests for metadata storage and media sorting.
+- [x] Add JVM tests for valid, truncated, and tampered AES-GCM Vault streams.
+- [x] Add unit tests for PIN throttling policy and Vault item ID validation.
 - [ ] Split the large activity/composable into feature-focused components.
 
 ### Phase 1 — Unified media library
 - [x] Music, video, and picture MediaStore queries.
 - [x] Favorites, recent history, playlists, and search (current implementation).
 - [x] Video sort and grid/list toggle (current implementation).
-- [ ] Add album/artist/genre/folder views for music.
-- [ ] Add picture albums/folders and image viewer.
+- [x] Add album and artist browsing.
+- [ ] Add genre and folder views for music.
+- [x] Add picture folder filtering, full-screen viewer, pinch zoom, swipe navigation, and slideshow.
+- [x] Add photo favorites, sharing, and metadata details.
 - [ ] Add file metadata, robust empty/permission-denied states, and refresh lifecycle.
 - [ ] Add library filters, consistent sorting, and persistent view preferences.
 
@@ -42,18 +46,23 @@
 - [ ] Add gapless/crossfade only where supported and tested.
 
 ### Phase 3 — Pictures and file management
-- [ ] Full-screen image viewer with pinch zoom and swipe navigation.
-- [ ] Albums/folders, slideshow, favorites, share, rename, delete, and metadata.
+- [x] Full-screen image viewer with pinch zoom and swipe navigation.
+- [x] Picture folder filtering, slideshow, favorites, share, and metadata.
+- [ ] Picture rename and delete.
 - [ ] File browser using Storage Access Framework.
 - [ ] Copy/move/rename/delete with conflict handling and progress.
 - [ ] ZIP/Unzip and storage usage summary.
 
 ### Phase 4 — Private Vault
 - [x] AES-GCM encryption backed by Android Keystore (initial implementation).
-- [ ] PIN setup, verification, throttling, and auto-lock.
-- [ ] Biometric unlock with device credential fallback.
+- [x] PIN setup and verification.
+- [x] Persisted PIN throttling (five failures, 30-second lockout).
+- [x] Close Vault on app background/stop (lifecycle auto-lock; physical-device verification pending).
+- [x] Biometric unlock with device credential fallback (physical-device verification pending).
 - [ ] Original filename/type metadata stored safely inside encrypted content.
-- [ ] Atomic import, authenticated export, and secure deletion limitations explained.
+- [x] Temporary-file import finalization and authenticated AES-GCM export before destination write.
+- [x] Extract and test the Vault AES-GCM stream format and authentication failure behavior.
+- [ ] Explain flash-storage secure-deletion limitations in the UI/documentation.
 - [ ] Encrypted backup/restore with explicit recovery-key strategy.
 - [ ] Clear warning: uninstall/data clear or loss of Keystore key can make Vault data unrecoverable.
 
@@ -83,7 +92,8 @@ A feature is done only when its UI, behavior, permission model, lifecycle, error
 
 ## Current known limitations
 - The main screen is concentrated in MainActivity.kt; modularization is needed before the app grows further.
-- Pictures are currently listed but do not yet have a full gallery viewer.
+- Full-screen picture viewer, folder filtering, slideshow, sharing, favorites, and metadata are implemented; picture rename/delete remain outstanding.
 - Files is not yet a dedicated file manager.
-- Vault currently has encryption but no PIN/biometric gate or user-managed recovery flow.
+- Vault has AES-GCM encryption, PIN/biometric gating, persisted attempt throttling, and authenticated export; recovery-key backup is not implemented.
+- Vault AES-GCM stream-format unit tests are implemented; Android Keystore/device-level integration tests and physical-device verification remain outstanding.
 - Equalizer availability and PiP behavior depend on Android/device support.
