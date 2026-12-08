@@ -169,8 +169,18 @@ class SecureVault(context: Context) {
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
                     init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
                 }
-                javax.crypto.CipherInputStream(input, cipher).use { decrypted ->
-                    FileOutputStream(plaintext).use { output -> decrypted.copyTo(output) }
+                FileOutputStream(plaintext).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (count == 0) continue
+
+                        // Plaintext remains in app-private temp storage until doFinal
+                        // validates the GCM authentication tag successfully.
+                        cipher.update(buffer, 0, count)?.let(output::write)
+                    }
+                    cipher.doFinal().takeIf { it.isNotEmpty() }?.let(output::write)
                 }
             }
 
