@@ -159,28 +159,10 @@ class SecureVault(context: Context) {
         val plaintext = File.createTempFile("vault-export-", ".tmp", app.cacheDir)
         try {
             FileInputStream(source).use { input ->
-                val iv = ByteArray(12)
-                var offset = 0
-                while (offset < iv.size) {
-                    val count = input.read(iv, offset, iv.size - offset)
-                    require(count > 0) { "Invalid vault file" }
-                    offset += count
-                }
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply {
-                    init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-                }
                 FileOutputStream(plaintext).use { output ->
-                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (count == 0) continue
-
-                        // Plaintext remains in app-private temp storage until doFinal
-                        // validates the GCM authentication tag successfully.
-                        cipher.update(buffer, 0, count)?.let(output::write)
-                    }
-                    cipher.doFinal().takeIf { it.isNotEmpty() }?.let(output::write)
+                    // The helper authenticates the complete GCM payload before export
+                    // opens the user-selected destination stream.
+                    VaultCryptoFormat.decryptAuthenticated(input, output, key())
                 }
             }
 
